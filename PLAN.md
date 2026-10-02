@@ -26,7 +26,7 @@ Review a card ──► get a seed (random plant, random rarity)
 |---|---|
 | **1 seed each time a card is completed**, meaning the answer leaves it in the review queue (a passed review, or a card graduating from learning). Learning and relearning steps give nothing. | A seed is a reward for learning a card, not for clicking through it. The button you press doesn't change the reward, so "Easy" is never favoured. A lapsed card earns its seed again once it's relearned. |
 | No reward if the answer took less than about 1.5 s (configurable) | Stops spam-clicking through cards. |
-| Undoing a review (Ctrl+Z) takes the seed back | Keeps the numbers honest. |
+| Undoing a review (Ctrl+Z) takes the seed back, and answering again gives **the same seed** | Keeps the numbers honest, and stops re-rolling for rarer seeds. Each seed is rolled from a secret per-collection salt + card id + how many times that card has been answered, which undo rewinds. Daily packets are fixed per deck and day the same way. |
 | Bonus seed packet when you finish all due cards in a deck for the day | Rewards finishing, not grinding new cards. |
 | Mature cards (interval ≥ 21 d) get a slightly higher rarity roll | Rewards long-term memory. You can't farm this without actually knowing the cards. |
 
@@ -69,9 +69,9 @@ Higher rarity is worth more coins, and some plants can only be merged a limited 
 
 ## 3. Further progression (layered, add one at a time)
 
-1. **Coins & harvesting.** Sell any plant: value = base × 2^(tier−1) × rarity multiplier. Tier-7 crops give a bonus.
-2. **Farm expansion.** Unlock more tiles, e.g. 5×5 → 6×6 → 7×7 → 8×8 with rising costs. Fog-of-war tiles you reveal (Merge Dragons style) fit the retro feel.
-3. **Almanac / collection.** A grid of every species × tier, greyed out until discovered. Completing a species' row gives a permanent perk (e.g. "+2 % chance for Tomato"). This is a strong long-term hook with almost no content cost. **It is shown on the main deck list screen** (see §4).
+1. **Coins & harvesting.** Sell any plant at the market crate: price = rarity base (1/2/4/8/20) × tier multiplier (1, 3, 7, 16, 36, 80, 200). Each tier is worth more than the two plants merged into it, so merging always pays. The last sale can be undone.
+2. **Farm expansion.** 5×5 → 6×6 (500 coins) → 7×7 (1,500) → 8×8 (4,000). The **seed bag** is capped too: 30 seeds, upgradable to 50 (150 coins) → 80 (400) → 120 (900) → 200 (2,000), each step cheaper than the matching field expansion. Seeds earned while the bag is full are sold automatically at the seed price, so no study reward is ever lost. Fog-of-war tiles you reveal (Merge Dragons style) fit the retro feel.
+3. **Almanac / collection.** A grid of every species × tier, greyed out until discovered. Completing a species' row (its first golden crop) **masters** it: a one-time bonus of 100× its base price, and it sells for 25 % more from then on. A mastered species also unlocks a **Trade up seeds** switch in the Almanac: its new seeds are traded instead of kept, and every 3 traded seeds of one rarity become a seed of a species that isn't mastered yet (same rarity, 30 % chance of the next one up). When everything is mastered, traded seeds are sold instead. This is a strong long-term hook with almost no content cost. **It is shown on the main deck list screen** (see §4).
 4. **Orders board.** NPC villagers ask for things like "2× Mature Tomato + 1× Sprout Sunflower" and pay coins, XP or special seeds. Orders refresh daily. This gives merging a purpose beyond "go up".
 5. **Farmer level (XP).** Every merge and order gives XP. Levels unlock new species, buildings and cosmetics. It also provides the pacing structure.
 6. **Buildings** (one-time purchases with upgrade levels):
@@ -84,6 +84,21 @@ Higher rarity is worth more coins, and some plants can only be merged a limited 
 9. **Seasons.** Tied to the real calendar, each season boosts certain species. Seasonal legendaries give a reason to come back.
 10. **Streak weather.** Daily study streaks bring nicer weather (sun → rainbow). Weather gives small drop bonuses. Missing a day never destroys anything; it only resets the bonus, so the game stays kind.
 11. **Cosmetics.** Fences, paths, a scarecrow and farmhouse skins. Pure decoration to spend coins on once the core economy is done.
+
+### Trophy garden (built)
+
+Golden crops can be put on display instead of sold: pick one up in the farm window and a slim **Display in trophy garden** strip appears under the Market crate; drop it there. (The strip is hidden the rest of the time.) The garden has its own window, opened only from the menu (Anki Farm → Trophy Garden), with a wooden shelf per rarity, and every crop is shown individually. There is no limit on how many can be displayed, including several of the same plant; each *bonus* is capped instead. Clicking a trophy moves it back to the farm.
+
+| Trophy rarity | Bonus per trophy | Cap |
+|---|---|---|
+| Common | +1 % sell price on everything | +25 % |
+| Uncommon | +2 seed bag slots | +40 |
+| Rare | +2 % odds of Rare and better seeds | +50 % |
+| Epic | +1 seed in the daily packet | +3 |
+| Legendary | +1 % chance of a bonus random seed per completed card | 10 % |
+| Any plant | +10 % chance that new seeds of that same plant come as a pair | 50 % |
+
+Bonus seeds are rolled from the card's own generator, so undo can't re-roll them, and undoing the review takes them back. The numbers live in `game/catalog.py` (`TROPHY_*`).
 
 ---
 
@@ -174,7 +189,7 @@ anki_farm/
 | **M0** ✅ | Skeleton | Add-on loads, Tools menu opens an empty dialog, symlinked dev setup | Opens in Anki without errors |
 | **M1** ✅ | MVP loop | Review → seed in bag (with tooltip), 5×5 board, plant from bag, merge-2, save via col config, 4 common species with placeholder coloured squares | You can play for a day of reviews |
 | **M2** ✅ | Look & feel | Pixel sprites, all 7 tiers, rarity table, animations, sound, anti-cheese rules plus undo | It feels like a game |
-| **M3** | Economy | Coins, selling, farm expansion, almanac | There's a reason to keep merging |
+| **M3** ✅ | Economy | Coins, selling, farm expansion, almanac | There's a reason to keep merging |
 | **M4** | Goals | Orders board, farmer level/XP, first 2 buildings | Daily goals exist |
 | **M5** | Depth | Animals, cross-breeding, seasons, streak weather | Long-term hooks |
 | **M6** | Ship | Config UI, sync edge cases, balance pass, AnkiWeb listing, screenshots | Published |

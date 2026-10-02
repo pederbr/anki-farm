@@ -4,25 +4,36 @@ from __future__ import annotations
 
 from aqt import gui_hooks, mw
 from aqt.qt import QAction, QKeySequence, QMenu, qconnect
+from aqt.utils import tr
 
 from . import deck_panel, farm_dialog, rewards
 
+OPEN_FARM_SHORTCUT = "Ctrl+Shift+F"  # shown as ⇧⌘F on macOS
+
 
 def _add_toolbar_link(links: list[str], toolbar) -> None:
-    links.append(
-        toolbar.create_link(
-            "anki_farm", "Farm", farm_dialog.open_farm, tip="Open Anki Farm", id="anki_farm"
-        )
+    shortcut = QKeySequence(OPEN_FARM_SHORTCUT).toString(QKeySequence.SequenceFormat.NativeText)
+    link = toolbar.create_link(
+        "anki_farm",
+        "Farm",
+        farm_dialog.open_farm,
+        # same wording as Anki's own toolbar tips ("Shortcut key: …")
+        tip=tr.actions_shortcut_key(val=shortcut),
+        id="anki_farm",
     )
+    # keep Sync as the right-most item
+    sync = next((i for i, html in enumerate(links) if 'id="sync"' in html), len(links))
+    links.insert(sync, link)
 
 
 def _add_menu() -> None:
     """An "Anki Farm" menu in the menu bar (the macOS top bar), before Help."""
     menu = QMenu("Anki Farm", mw)
     items = [
-        ("Open Farm", lambda: farm_dialog.open_farm(), "Ctrl+Shift+F"),
+        ("Open Farm", lambda: farm_dialog.open_farm(), OPEN_FARM_SHORTCUT),
         (None, None, None),
         ("Almanac", lambda: farm_dialog.open_window("almanac"), None),
+        ("Trophy Garden", lambda: farm_dialog.open_window("garden"), None),
         ("Settings…", lambda: farm_dialog.open_window("settings"), None),
         ("How to Play", lambda: farm_dialog.open_window("howto"), None),
     ]

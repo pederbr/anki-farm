@@ -10,7 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
-from .catalog import MAX_TIER, SPECIES_BY_ID
+from .catalog import BAG_START, MAX_TIER, SPECIES_BY_ID, TROPHY_BAG_SLOTS
 
 SCHEMA_VERSION = 1
 START_SIZE = 5
@@ -48,6 +48,20 @@ class FarmState:
     review_days: dict[int, int] = field(default_factory=dict)
     # reviews older than this revlog id (the add-on's install time) earn nothing
     start_rid: int | None = None
+    # secret per-collection value mixed into every seed roll (see
+    # rules.seeded_rng), so rolls are repeatable but not predictable
+    salt: int | None = None
+    coins: int = 0
+    bag_capacity: int = BAG_START
+    # mastered species whose new seeds are traded up (player's choice)
+    trade_up: set[str] = field(default_factory=set)
+    # rarity -> [seeds traded towards the next trade, trades completed]
+    trade: dict[str, list[int]] = field(default_factory=dict)
+    # trophy garden: species -> golden crops on display
+    trophies: dict[str, int] = field(default_factory=dict)
+    # the most recent sale, so a mis-drop can be undone:
+    # {"species": str, "tier": int, "tile": "x,y" | None (from bag), "coins": int}
+    last_sale: dict[str, Any] | None = None
 
     # ---- helpers -------------------------------------------------------
 
@@ -66,8 +80,24 @@ class FarmState:
     def bag_total(self) -> int:
         return sum(self.bag.values())
 
+    def trophies_of(self, rarity: str) -> int:
+        """How many trophies of this rarity are on display."""
+        return sum(n for sp, n in self.trophies.items() if SPECIES_BY_ID[sp].rarity == rarity)
+
+    def bag_limit(self) -> int:
+        """Bought capacity plus the slots Uncommon trophies add."""
+        per, cap = TROPHY_BAG_SLOTS
+        return self.bag_capacity + min(cap, per * self.trophies_of("uncommon"))
+
+    def bag_full(self) -> bool:
+        return self.bag_total() >= self.bag_limit()
+
     def bump_stat(self, name: str, amount: int = 1) -> None:
         self.stats[name] = self.stats.get(name, 0) + amount
+
+    def mastered(self, species: str) -> bool:
+        """Golden crop grown: the species' Almanac row is complete."""
+        return self.almanac.get(species, 0) >= MAX_TIER
 
     def discover(self, species: str, tier: int) -> bool:
         """Record a tier in the almanac. Returns True if it is new."""
@@ -91,6 +121,13 @@ class FarmState:
             "daily": dict(self.daily),
             "days": {str(d): n for d, n in self.review_days.items()},
             "start": self.start_rid,
+            "salt": self.salt,
+            "coins": self.coins,
+            "bagcap": self.bag_capacity,
+            "tradeup": sorted(self.trade_up),
+            "trade": {k: list(v) for k, v in self.trade.items()},
+            "trophies": {k: n for k, n in self.trophies.items() if n > 0},
+            "sale": self.last_sale,
         }
 
     @classmethod
@@ -120,6 +157,21 @@ class FarmState:
         state.review_days = {int(d): int(n) for d, n in (data.get("days") or {}).items()}
         start = data.get("start")
         state.start_rid = int(start) if start is not None else None
+        salt = data.get("salt")
+        state.salt = int(salt) if salt is not None else None
+        state.coins = max(0, int(data.get("coins") or 0))
+        state.bag_capacity = max(BAG_START, int(data.get("bagcap") or BAG_START))
+        # "autosell" was this switch's earlier form; carry the choice over
+        chosen = list(data.get("tradeup") or []) + list(data.get("autosell") or [])
+        state.trade_up = {k for k in chosen if k in SPECIES_BY_ID and state.mastered(k)}
+        state.trade = {
+            k: [int(v[0]), int(v[1])] for k, v in (data.get("trade") or {}).items() if len(v) == 2
+        }
+        state.trophies = {
+            k: int(n) for k, n in (data.get("trophies") or {}).items() if k in SPECIES_BY_ID and n > 0
+        }
+        sale = data.get("sale")
+        state.last_sale = dict(sale) if isinstance(sale, dict) else None
         return state
 
 

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import random
 import time
 
 from anki.cards import Card
@@ -34,16 +33,27 @@ def on_answer(reviewer, card: Card, ease: int) -> None:
         return
 
     auto_plant = bool(conf.get("auto_plant", False))
-    species = rules.roll_species(random, mature=last_ivl >= MATURE_IVL)
     state = storage.load()
     rules.ensure_started(state, revlog_id)
-    tile = rules.grant_seed(
+    # The seed depends only on the card and how many times it has been
+    # answered, so Ctrl+Z and answering again gives the very same seed.
+    answer_no = mw.col.db.scalar("select count() from revlog where cid = ?", card.id)
+    info: dict = {}
+    seeds = rules.reward_review(
         state,
-        species,
+        card.id,
+        answer_no,
+        mature=last_ivl >= MATURE_IVL,
         revlog_id=revlog_id,
         auto_plant=auto_plant,
         review_day=mw.col.sched.today,
+        info=info,
     )
+    species = seeds[0]
+    tile = info.get("tile")
+    sold_for = info.get("sold", 0)  # > 0 when the bag was full
+    trade = info.get("trade")
+    bonus = info.get("bonus", [])  # extra seeds from the trophy garden
 
     packet = None
     if _deck_cleared():
@@ -60,9 +70,22 @@ def on_answer(reviewer, card: Card, ease: int) -> None:
 
     if conf.get("show_tooltips", True):
         s = SPECIES_BY_ID[species]
-        where = "planted" if tile else "added to bag"
+        if tile:
+            where = "planted"
+        elif trade and "gave" in trade:
+            got = SPECIES_BY_ID[trade["gave"]]
+            where = f"traded up: you got a {got.name} seed ({RARITIES[got.rarity][0]})"
+        elif trade:
+            where = f"traded up ({trade['progress']}/{trade['cost']})"
+        elif sold_for:
+            where = f"bag full, sold for {sold_for} coin{'s' if sold_for != 1 else ''}"
+        else:
+            where = "added to bag"
         rarity = RARITIES[s.rarity][0]
         msg = f"🌱 {s.name} seed ({rarity}) — {where}"
+        if bonus:
+            names = ", ".join(SPECIES_BY_ID[b].name for b in bonus)
+            msg += f"<br>🏆 Trophy bonus: +{names} seed{'s' if len(bonus) != 1 else ''}"
         if packet:
             names = ", ".join(SPECIES_BY_ID[p].name for p in packet)
             msg += f"<br>🎁 Deck cleared! Seed packet: {names}"
@@ -70,7 +93,16 @@ def on_answer(reviewer, card: Card, ease: int) -> None:
     if packet:
         farm_dialog.refresh_if_open({"kind": "packet", "species": packet})
     else:
-        farm_dialog.refresh_if_open({"kind": "reward", "species": species, "tile": tile})
+        farm_dialog.refresh_if_open(
+            {
+                "kind": "reward",
+                "species": species,
+                "tile": tile,
+                "sold": sold_for,
+                "trade": trade,
+                "bonus": bonus,
+            }
+        )
 
 
 def catch_up() -> None:
@@ -86,15 +118,27 @@ def catch_up() -> None:
     since_ms = max(state.start_rid or 0, cutoff_ms - CATCH_UP_DAYS * 86_400_000)
     min_ms = float(conf.get("min_answer_seconds", 1.5)) * 1000
     rows = mw.col.db.all(
-        "select id, lastIvl, ivl, ease, type, time from revlog where id >= ?", since_ms
+        # answer_no: how many times the card had been answered up to and
+        # including this entry, the same number the live hook rolls with
+        "select id, cid, lastIvl, ivl, ease, type, time, "
+        "(select count() from revlog r2 where r2.cid = revlog.cid and r2.id <= revlog.id) "
+        "from revlog where id >= ?",
+        since_ms,
     )
     reviews = [
-        (rid, sched.today - (cutoff_ms - rid - 1) // 86_400_000, last_ivl >= MATURE_IVL)
-        for rid, last_ivl, ivl, ease, review_type, time_ms in rows
+        (
+            rid,
+            sched.today - (cutoff_ms - rid - 1) // 86_400_000,
+            last_ivl >= MATURE_IVL,
+            cid,
+            answer_no,
+        )
+        for rid, cid, last_ivl, ivl, ease, review_type, time_ms, answer_no in rows
         if rules.earns_seed(
             ease=ease, review_type=review_type, ivl=ivl, time_ms=time_ms, min_ms=min_ms
         )
     ]
+    coins_before = state.coins
     seeds = rules.catch_up(
         state,
         reviews,
@@ -104,10 +148,14 @@ def catch_up() -> None:
     storage.save(state)
     if not seeds:
         return
+    sold_for = state.coins - coins_before
     if conf.get("show_tooltips", True):
         n = len(seeds)
-        tooltip(f"🌱 +{n} seed{'s' if n != 1 else ''} from reviews on your other devices", period=3000)
-    farm_dialog.refresh_if_open({"kind": "catch_up", "species": seeds})
+        msg = f"🌱 +{n} seed{'s' if n != 1 else ''} from reviews on your other devices"
+        if sold_for:
+            msg += f"<br>Some were sold automatically for {sold_for} coins"
+        tooltip(msg, period=3000)
+    farm_dialog.refresh_if_open({"kind": "catch_up", "species": seeds, "sold": sold_for})
     if mw.state == "deckBrowser":
         mw.deckBrowser.refresh()
 

@@ -7,7 +7,6 @@ then open http://localhost:8777/
 
 import json
 import os
-import random
 import sys
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -80,11 +79,14 @@ window.addEventListener("DOMContentLoaded", async () => {
 <button onclick="call('dev:packet')">Clear deck (packet)</button>
 <button onclick="call('dev:undo')">Undo last review</button>
 <button onclick="call('dev:showcase')">Showcase</button>
+<button onclick="call('dev:sunflower')">+Sunflower seed</button>
+<button onclick="call('dev:coins')">+1000 coins</button>
 <button onclick="call('dev:reset')">Reset</button>
 <span>Menu:</span>
 <button onclick="window.open('/?page=almanac', 'almanac', 'width=600,height=680')">Almanac</button>
 <button onclick="window.open('/?page=settings', 'settings', 'width=540,height=500')">Settings…</button>
-<button onclick="window.open('/?page=howto', 'howto', 'width=640,height=700')">How to Play</button></div>
+<button onclick="window.open('/?page=howto', 'howto', 'width=640,height=700')">How to Play</button>
+<button onclick="window.open('/?page=garden', 'garden', 'width=640,height=680')">Trophy Garden</button></div>
 </body></html>"""
 
 
@@ -101,9 +103,10 @@ def handle(cmd: str):
         ev = None
         for _ in range(10 if cmd.endswith("10") else 1):
             revlog_id += 1
-            sp = rules.roll_species(random)
-            tile = rules.grant_seed(state, sp, revlog_id=revlog_id, auto_plant=auto_plant)
-            ev = {"kind": "reward", "species": sp, "tile": tile}
+            info = {}
+            seeds = rules.reward_review(state, revlog_id, 1, revlog_id=revlog_id, auto_plant=auto_plant, info=info)
+            ev = {"kind": "reward", "species": seeds[0], "tile": info.get("tile"), "sold": info.get("sold", 0),
+                  "trade": info.get("trade"), "bonus": info.get("bonus", [])}
         return payload(ev)
     if cmd == "dev:packet":
         revlog_id += 1
@@ -125,6 +128,17 @@ def handle(cmd: str):
                 state.tiles[f"{x},{y}"] = Plant(sp, t)
                 state.discover(sp, t)
         state.bag = {"rose": 3, "corn": 7, "lemon": 1}
+        state.almanac.update({"corn": 7, "wheat": 7, "tomato": 7, "lemon": 7})
+        state.trophies = {"corn": 4, "wheat": 13, "tomato": 2, "sunflower": 3, "strawberry": 1, "lemon": 1, "coffee": 2}
+        return payload()
+    if cmd == "dev:sunflower":
+        revlog_id += 1
+        info = {}
+        tile = rules.grant_seed(state, "sunflower", revlog_id=revlog_id, auto_plant=auto_plant, info=info)
+        return payload({"kind": "reward", "species": "sunflower", "tile": tile,
+                        "sold": info.get("sold", 0), "trade": info.get("trade")})
+    if cmd == "dev:coins":
+        state.coins += 1000
         return payload()
     if cmd == "dev:reset":
         state = FarmState()
@@ -147,6 +161,22 @@ def handle(cmd: str):
         if op == "to_bag":
             rules.return_to_bag(state, msg["tile"])
             return payload({"kind": "to_bag"})
+        if op == "sell":
+            if msg.get("tile") is not None:
+                return payload(rules.sell_tile(state, msg["tile"]))
+            return payload(rules.sell_seed(state, msg["species"]))
+        if op == "undo_sale":
+            return payload(rules.undo_sale(state))
+        if op == "expand":
+            return payload(rules.expand(state))
+        if op == "upgrade_bag":
+            return payload(rules.upgrade_bag(state))
+        if op == "trophy":
+            return payload(rules.place_trophy(state, msg["tile"]))
+        if op == "untrophy":
+            return payload(rules.take_trophy(state, msg["species"]))
+        if op == "trade_up":
+            return payload(rules.set_trade_up(state, msg["species"], bool(msg.get("value"))))
     except (rules.GameError, KeyError) as err:
         return payload({"kind": "error", "message": str(err)})
     return None

@@ -27,6 +27,7 @@ VIEWS: dict[str, tuple[str, tuple[int, int]]] = {
     "almanac": ("Anki Farm – Almanac", (600, 680)),
     "settings": ("Anki Farm – Settings", (540, 500)),
     "howto": ("Anki Farm – How to Play", (640, 700)),
+    "garden": ("Anki Farm – Trophy Garden", (640, 680)),
 }
 
 _windows: dict[str, FarmWindow] = {}
@@ -154,6 +155,23 @@ class FarmWindow(QDialog):
             elif op == "to_bag":
                 rules.return_to_bag(state, msg["tile"])
                 event = {"kind": "to_bag"}
+            elif op == "sell":
+                if msg.get("tile") is not None:
+                    event = rules.sell_tile(state, msg["tile"])
+                else:
+                    event = rules.sell_seed(state, msg["species"])
+            elif op == "undo_sale":
+                event = rules.undo_sale(state)
+            elif op == "expand":
+                event = rules.expand(state)
+            elif op == "upgrade_bag":
+                event = rules.upgrade_bag(state)
+            elif op == "trophy":
+                event = rules.place_trophy(state, msg["tile"])
+            elif op == "untrophy":
+                event = rules.take_trophy(state, msg["species"])
+            elif op == "trade_up":
+                event = rules.set_trade_up(state, msg["species"], bool(msg.get("value")))
             else:
                 return None
         except (rules.GameError, KeyError) as err:

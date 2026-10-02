@@ -42,6 +42,46 @@ PACKET_GUARANTEED_RARITY = "rare"
 PACKET_MIN_REVIEWS = 10
 PACKETS_PER_DAY = 3
 
+# ---- economy (M3) --------------------------------------------------------
+# Sale price = RARITY_BASE_PRICE × TIER_PRICE_MULTIPLIER[tier]. Each tier is
+# worth more than the two plants merged into it, so merging always pays.
+RARITY_BASE_PRICE = {"common": 1, "uncommon": 2, "rare": 4, "epic": 8, "legendary": 20}
+TIER_PRICE_MULTIPLIER = {1: 1, 2: 3, 3: 7, 4: 16, 5: 36, 6: 80, 7: 200}
+
+# Growing the golden crop of a species "masters" it: a one-time bonus of
+# MASTERY_BONUS × its base price, and its plants sell for MASTERY_PRICE_BONUS more.
+MASTERY_BONUS = 100
+MASTERY_PRICE_BONUS = 0.25
+
+# Farm expansions in order: (new side length, price in coins).
+EXPANSIONS = ((6, 500), (7, 1500), (8, 4000))
+
+# Trade up: seeds of a mastered species can be traded instead of kept. Every
+# TRADE_UP_COST traded seeds of one rarity become one seed of a species that
+# isn't mastered yet: usually the same rarity, sometimes the next one up.
+TRADE_UP_COST = 3
+TRADE_UP_NEXT_RARITY_CHANCE = 0.3
+
+# Trophy garden: golden crops put on display instead of sold. There is no
+# limit on how many can be shown; each *bonus* has a cap instead.
+# What one trophy of each rarity gives: rarity -> (per trophy, cap).
+TROPHY_PRICE_PCT = (1, 25)  # common: +% sale price on everything
+TROPHY_BAG_SLOTS = (2, 40)  # uncommon: extra seed bag slots
+TROPHY_RARE_ODDS_PCT = (2, 50)  # rare: +% weight of Rare-and-better seeds
+TROPHY_PACKET_SEEDS = (1, 3)  # epic: extra seeds in the daily packet
+TROPHY_BONUS_SEED_PCT = (1, 10)  # legendary: % chance of a bonus random seed per review
+# Any trophy: % chance that new seeds of that same species come as a pair.
+TROPHY_PAIR_PCT = (10, 50)
+# Rare-odds trophies boost this rarity and everything above it.
+TROPHY_RARE_ODDS_FROM = "rare"
+
+# Seed bag: holds BAG_START seeds at first. Seeds earned while it is full are
+# sold automatically at the seed price (a study reward is never lost), which
+# is worth less than planting and merging them. Upgrades in order:
+# (new capacity, price in coins); each is cheaper than the matching expansion.
+BAG_START = 30
+BAG_UPGRADES = ((50, 150), (80, 400), (120, 900), (200, 2000))
+
 
 @dataclass(frozen=True)
 class Species:

@@ -59,7 +59,7 @@ def panel_html(conf: dict[str, Any]) -> str:
             f"</div>"
         )
 
-    bag_text = f"{bag} seed{'s' if bag != 1 else ''} in bag"
+    bag_text = f"bag {bag}/{state.bag_limit()}" + (" (full)" if state.bag_full() else "")
     return f"""
 <style>
 @font-face {{ font-family: "AnkiFarmPixel"; src: url("{base}/fonts/kenney-pixel.ttf?v={v}"); }}
@@ -126,7 +126,7 @@ def panel_html(conf: dict[str, Any]) -> str:
     ontoggle="if (this.dataset.open !== String(this.open)) {{ this.dataset.open = this.open; pycmd('{MSG_PREFIX}almanac:' + (this.open ? 'open' : 'closed')); }}">
     <summary>
       <span>Almanac</span>
-      <span class="afarm-meta">{found}/{total} discovered · {bag_text}</span>
+      <span class="afarm-meta">{found}/{total} discovered · {bag_text} · {state.coins} coins</span>
       <button class="afarm-open" onclick="event.preventDefault(); pycmd('{MSG_PREFIX}open');">Open farm</button>
     </summary>
     <div class="afarm-bar"><b style="width: {100 * found / total:.1f}%"></b></div>

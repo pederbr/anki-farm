@@ -7,7 +7,19 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "anki_farm"))
 
 from game import rules, settings  # noqa: E402
-from game.catalog import MAX_TIER, PACKET_SIZE, PACKETS_PER_DAY, SPECIES_BY_ID  # noqa: E402
+from game.catalog import (  # noqa: E402
+    BAG_START,
+    BAG_UPGRADES,
+    EXPANSIONS,
+    MASTERY_BONUS,
+    MAX_TIER,
+    PACKET_SIZE,
+    PACKETS_PER_DAY,
+    RARITY_BASE_PRICE,
+    SPECIES_BY_ID,
+    TIER_PRICE_MULTIPLIER,
+    TRADE_UP_COST,
+)
 from game.state import FarmState, Plant  # noqa: E402
 
 
@@ -93,6 +105,49 @@ class EarnsSeedTests(unittest.TestCase):
         self.assertFalse(self.earns(review_type=3, ivl=0))  # filtered-deck preview
 
 
+class NoRerollTests(unittest.TestCase):
+    """Ctrl+Z and answering again must give the same seed."""
+
+    def test_same_card_same_answer_same_seed(self):
+        s = FarmState(salt=1234)
+        first = [rules.roll_species(rules.review_rng(s, 42, 7)) for _ in range(3)]
+        self.assertEqual(len(set(first)), 1)
+
+    def test_rolls_vary_between_cards_and_answers(self):
+        s = FarmState(salt=1234)
+        rolls = {rules.roll_species(rules.review_rng(s, cid, n)) for cid in range(40) for n in (1, 2)}
+        self.assertGreater(len(rolls), 5)
+
+    def test_salt_is_created_once_and_saved(self):
+        s = FarmState()
+        rules.ensure_started(s, now_rid=1)
+        salt = s.salt
+        self.assertIsNotNone(salt)
+        rules.ensure_started(s, now_rid=2)
+        self.assertEqual(s.salt, salt)
+        self.assertEqual(FarmState.from_dict(s.to_dict()).salt, salt)
+
+    def test_undo_then_answer_again(self):
+        s = FarmState(salt=99)
+        roll = lambda: rules.roll_species(rules.review_rng(s, 5, 3))  # noqa: E731
+        species = roll()
+        rules.grant_seed(s, species, revlog_id=1000)
+        rules.revoke_reward(s, s.recent_rewards[-1])  # Ctrl+Z
+        again = roll()  # same card, same answer number after the undo
+        self.assertEqual(again, species)
+
+    def test_packet_is_fixed_per_deck_and_day(self):
+        a = rules.claim_packet(FarmState(salt=7), day=3, deck_id=11)
+        b = rules.claim_packet(FarmState(salt=7), day=3, deck_id=11)
+        self.assertEqual(a, b)
+
+    def test_phone_catch_up_rolls_like_live(self):
+        live = FarmState(salt=5, start_rid=0)
+        species = rules.roll_species(rules.review_rng(live, 77, 4))
+        phone = FarmState(salt=5, start_rid=0)
+        self.assertEqual(rules.catch_up(phone, [(500, 10, False, 77, 4)], today=10), [species])
+
+
 class PacketTests(unittest.TestCase):
     def test_packet_once_per_deck_per_day(self):
         s = FarmState()
@@ -135,7 +190,7 @@ class CatchUpTests(unittest.TestCase):
 
     def test_phone_reviews_earn_seeds_once(self):
         s = FarmState(start_rid=0)
-        phone = [(100 + i, 10, False) for i in range(5)]
+        phone = [(100 + i, 10, False, 100 + i, 1) for i in range(5)]
         self.assertEqual(len(rules.catch_up(s, phone, today=10)), 5)
         self.assertEqual(rules.catch_up(s, phone, today=10), [])
         self.assertEqual(s.bag_total(), 5)
@@ -143,7 +198,7 @@ class CatchUpTests(unittest.TestCase):
     def test_desktop_reviews_are_not_paid_twice(self):
         s = FarmState(start_rid=0)
         rules.grant_seed(s, "corn", revlog_id=500, review_day=10)  # live, desktop
-        reviews = [(500, 10, False), (90, 10, False), (91, 10, False)]  # + 2 from phone
+        reviews = [(500, 10, False, 500, 1), (90, 10, False, 90, 1), (91, 10, False, 91, 1)]  # + 2 from phone
         self.assertEqual(len(rules.catch_up(s, reviews, today=10)), 2)
         self.assertEqual(s.bag_total(), 3)
 
@@ -151,14 +206,14 @@ class CatchUpTests(unittest.TestCase):
         s = FarmState(start_rid=0)
         rules.grant_seed(s, "corn", revlog_id=900, review_day=11)
         # phone reviews from yesterday only sync today
-        reviews = [(800, 10, False), (801, 10, True), (900, 11, False)]
+        reviews = [(800, 10, False, 800, 1), (801, 10, True, 801, 1), (900, 11, False, 900, 1)]
         self.assertEqual(len(rules.catch_up(s, reviews, today=11)), 2)
 
     def test_reviews_before_install_ignored(self):
         s = FarmState()
         rules.ensure_started(s, now_rid=1000)
         rules.ensure_started(s, now_rid=5000)  # only the first call counts
-        reviews = [(999, 10, False), (1000, 10, False)]
+        reviews = [(999, 10, False, 999, 1), (1000, 10, False, 1000, 1)]
         self.assertEqual(len(rules.catch_up(s, reviews, today=10)), 1)
 
     def test_undo_of_live_review_frees_the_count(self):
@@ -241,6 +296,359 @@ class BoardTests(unittest.TestCase):
                 by_tier[p.tier] = key
         self.assertEqual(list(s.tiles.values()), [Plant("wheat", MAX_TIER)])
         self.assertEqual(s.stats["golden_crops"], 1)
+
+
+class EconomyTests(unittest.TestCase):
+    def test_merging_always_raises_value(self):
+        for tier in range(1, MAX_TIER):
+            self.assertGreater(TIER_PRICE_MULTIPLIER[tier + 1], 2 * TIER_PRICE_MULTIPLIER[tier])
+
+    def test_sell_plant_and_seed(self):
+        s = FarmState(tiles={"0,0": Plant("tomato", 3)}, bag={"corn": 2})
+        sold = rules.sell_tile(s, "0,0")
+        self.assertEqual(sold["coins"], RARITY_BASE_PRICE["uncommon"] * TIER_PRICE_MULTIPLIER[3])
+        rules.sell_seed(s, "corn")
+        self.assertEqual(s.coins, 14 + 1)
+        self.assertEqual((s.tiles, s.bag), ({}, {"corn": 1}))
+        with self.assertRaises(rules.GameError):
+            rules.sell_tile(s, "0,0")
+
+    def test_undo_sale_puts_plant_back(self):
+        s = FarmState(tiles={"2,2": Plant("rose", 5)})
+        rules.sell_tile(s, "2,2")
+        rules.undo_sale(s)
+        self.assertEqual((s.tiles, s.coins, s.last_sale), ({"2,2": Plant("rose", 5)}, 0, None))
+        with self.assertRaises(rules.GameError):
+            rules.undo_sale(s)  # only once
+
+    def test_undo_sale_when_tile_reused(self):
+        s = FarmState(tiles={"0,0": Plant("rose", 4)}, bag={"corn": 1})
+        rules.sell_tile(s, "0,0")
+        rules.plant_from_bag(s, "corn", "0,0")
+        rules.undo_sale(s)
+        self.assertEqual(s.tiles["0,0"], Plant("corn", 1))
+        self.assertIn(Plant("rose", 4), s.tiles.values())
+
+    def test_undo_seed_sale_returns_to_bag(self):
+        s = FarmState(bag={"corn": 1})
+        rules.sell_seed(s, "corn")
+        rules.undo_sale(s)
+        self.assertEqual(s.bag, {"corn": 1})
+
+    def test_expansion_path(self):
+        s = FarmState(coins=10_000, tiles={"4,4": Plant("corn", 2)})
+        sizes = []
+        while rules.next_expansion(s):
+            sizes.append(rules.expand(s)["size"])
+        self.assertEqual(sizes, [size for size, _ in EXPANSIONS])
+        self.assertEqual(s.coins, 10_000 - sum(p for _, p in EXPANSIONS))
+        self.assertEqual(s.tiles, {"4,4": Plant("corn", 2)})  # plants stay put
+        self.assertTrue(s.in_bounds("7,7"))
+        with self.assertRaises(rules.GameError):
+            rules.expand(s)
+
+    def test_expansion_needs_coins(self):
+        s = FarmState(coins=EXPANSIONS[0][1] - 1)
+        with self.assertRaises(rules.GameError):
+            rules.expand(s)
+        self.assertEqual(s.width, 5)
+
+    def test_mastery_bonus_once_and_price_boost(self):
+        s = FarmState(tiles={"0,0": Plant("corn", 6), "1,0": Plant("corn", 6)})
+        before = rules.plant_price(s, "corn", 5)
+        result = rules.move(s, "0,0", "1,0")
+        self.assertEqual(result.coins, MASTERY_BONUS * RARITY_BASE_PRICE["common"])
+        self.assertTrue(s.mastered("corn"))
+        self.assertGreater(rules.plant_price(s, "corn", 5), before)
+        # a second golden corn pays no bonus
+        s.tiles.update({"2,0": Plant("corn", 6), "3,0": Plant("corn", 6)})
+        self.assertEqual(rules.move(s, "2,0", "3,0").coins, 0)
+
+    def test_coins_survive_save(self):
+        s = FarmState(coins=42, tiles={"0,0": Plant("rose", 2)})
+        rules.sell_tile(s, "0,0")
+        again = FarmState.from_dict(s.to_dict())
+        self.assertEqual((again.coins, again.last_sale), (s.coins, s.last_sale))
+
+
+class SeedBagTests(unittest.TestCase):
+    def full_bag(self, **kw):
+        return FarmState(bag={"corn": BAG_START}, **kw)
+
+    def test_full_bag_sells_new_seeds(self):
+        s = self.full_bag()
+        tile = rules.grant_seed(s, "rose", revlog_id=7)
+        self.assertIsNone(tile)
+        self.assertEqual(s.bag, {"corn": BAG_START})  # not added
+        self.assertEqual(s.coins, rules.plant_price(s, "rose", 1))
+        self.assertEqual(s.almanac.get("rose"), 1)  # still discovered
+        self.assertEqual(s.recent_rewards[-1]["sold"], s.coins)
+
+    def test_auto_plant_still_uses_empty_tiles_first(self):
+        s = self.full_bag()
+        self.assertEqual(rules.grant_seed(s, "rose", auto_plant=True, rng=random.Random(1)) is not None, True)
+        self.assertEqual(s.coins, 0)
+
+    def test_undo_of_auto_sold_seed_takes_coins(self):
+        s = self.full_bag()
+        rules.grant_seed(s, "rose", revlog_id=7)
+        self.assertTrue(rules.revoke_reward(s, s.recent_rewards[-1]))
+        self.assertEqual((s.coins, s.bag), (0, {"corn": BAG_START}))
+
+    def test_cannot_pick_seed_up_into_full_bag(self):
+        s = self.full_bag(tiles={"0,0": Plant("rose", 1)})
+        with self.assertRaises(rules.GameError):
+            rules.return_to_bag(s, "0,0")
+        self.assertIn("0,0", s.tiles)
+
+    def test_undo_seed_sale_into_full_bag_goes_to_a_tile(self):
+        s = FarmState(bag={"corn": BAG_START})
+        rules.sell_seed(s, "corn")
+        s.bag["corn"] += 1  # bag filled up again meanwhile
+        rules.undo_sale(s)
+        self.assertEqual(list(s.tiles.values()), [Plant("corn", 1)])
+
+    def test_upgrade_path(self):
+        s = FarmState(coins=10_000)
+        caps = []
+        while rules.next_bag_upgrade(s):
+            caps.append(rules.upgrade_bag(s)["capacity"])
+        self.assertEqual(caps, [c for c, _ in BAG_UPGRADES])
+        self.assertEqual(s.coins, 10_000 - sum(p for _, p in BAG_UPGRADES))
+        with self.assertRaises(rules.GameError):
+            rules.upgrade_bag(s)
+
+    def test_upgrade_needs_coins(self):
+        s = FarmState(coins=BAG_UPGRADES[0][1] - 1)
+        with self.assertRaises(rules.GameError):
+            rules.upgrade_bag(s)
+        self.assertEqual(s.bag_capacity, BAG_START)
+
+    def test_bag_upgrades_cheaper_than_field(self):
+        for (_cap, bag_price), (_size, field_price) in zip(BAG_UPGRADES, EXPANSIONS):
+            self.assertLess(bag_price, field_price)
+
+    def test_old_saves_keep_oversized_bag(self):
+        s = FarmState.from_dict({"bag": {"corn": 45}})  # saved before the cap existed
+        self.assertEqual((s.bag_total(), s.bag_capacity), (45, BAG_START))
+        rules.grant_seed(s, "corn")
+        self.assertEqual(s.bag_total(), 45)  # nothing lost, nothing added
+
+    def test_capacity_survives_save(self):
+        s = FarmState(coins=500)
+        rules.upgrade_bag(s)
+        self.assertEqual(FarmState.from_dict(s.to_dict()).bag_capacity, BAG_UPGRADES[0][0])
+
+
+class TradeUpTests(unittest.TestCase):
+    """Seeds of a mastered plant can be traded for unmastered ones."""
+
+    def farm(self, **kw):
+        s = FarmState(almanac={"corn": MAX_TIER}, salt=11, **kw)
+        rules.set_trade_up(s, "corn", True)
+        return s
+
+    def test_only_mastered_plants(self):
+        s = FarmState(almanac={"corn": MAX_TIER - 1})
+        with self.assertRaises(rules.GameError):
+            rules.set_trade_up(s, "corn", True)
+        self.assertEqual(s.trade_up, set())
+
+    def test_three_seeds_become_one_unmastered_seed(self):
+        s = self.farm()
+        infos = []
+        for rid in (1, 2, 3):
+            info = {}
+            self.assertIsNone(rules.grant_seed(s, "corn", revlog_id=rid, info=info))
+            infos.append(info["trade"])
+        self.assertEqual([t["progress"] for t in infos], [1, 2, TRADE_UP_COST])
+        self.assertNotIn("gave", infos[1])
+        got = infos[2]["gave"]
+        self.assertNotEqual(got, "corn")
+        self.assertFalse(s.mastered(got))
+        self.assertIn(SPECIES_BY_ID[got].rarity, ("common", "uncommon"))  # same or next
+        self.assertEqual(s.bag, {got: 1})  # the corn itself never reaches the bag
+        self.assertEqual(s.coins, 0)
+        self.assertEqual(s.trade["common"], [0, 1])
+
+    def test_rarities_count_separately(self):
+        s = FarmState(almanac={"corn": MAX_TIER, "lemon": MAX_TIER}, salt=1)
+        rules.set_trade_up(s, "corn", True)
+        rules.set_trade_up(s, "lemon", True)
+        rules.grant_seed(s, "corn")
+        rules.grant_seed(s, "corn")
+        rules.grant_seed(s, "lemon")  # an epic must not finish the common trade
+        self.assertEqual(s.bag, {})
+        self.assertEqual((s.trade["common"][0], s.trade["epic"][0]), (2, 1))
+
+    def test_other_plants_and_owned_seeds_unaffected(self):
+        s = self.farm(bag={"corn": 4})
+        rules.grant_seed(s, "rose")
+        self.assertEqual(s.bag, {"corn": 4, "rose": 1})
+
+    def test_skips_fully_mastered_rarities(self):
+        commons = {sp: MAX_TIER for sp, v in SPECIES_BY_ID.items() if v.rarity == "common"}
+        uncommons = {sp: MAX_TIER for sp, v in SPECIES_BY_ID.items() if v.rarity == "uncommon"}
+        s = FarmState(almanac={**commons, **uncommons}, salt=3)
+        rules.set_trade_up(s, "corn", True)
+        for _ in range(TRADE_UP_COST):
+            rules.grant_seed(s, "corn")
+        (got,) = s.bag
+        self.assertEqual(SPECIES_BY_ID[got].rarity, "rare")  # next rarity with work left
+
+    def test_everything_mastered_sells_instead(self):
+        s = FarmState(almanac={sp: MAX_TIER for sp in SPECIES_BY_ID})
+        rules.set_trade_up(s, "corn", True)
+        info = {}
+        rules.grant_seed(s, "corn", info=info)
+        self.assertEqual(info, {"sold": rules.plant_price(s, "corn", 1)})
+        self.assertEqual(s.coins, info["sold"])
+
+    def test_result_goes_through_normal_placement(self):
+        s = self.farm(bag={"rose": BAG_START})  # bag full
+        for _ in range(TRADE_UP_COST):
+            rules.grant_seed(s, "corn")
+        self.assertEqual(s.bag, {"rose": BAG_START})
+        self.assertGreater(s.coins, 0)  # the traded-for seed was sold, bag-full rule
+
+    def test_undo_of_partial_trade(self):
+        s = self.farm()
+        rules.grant_seed(s, "corn", revlog_id=1)
+        rules.grant_seed(s, "corn", revlog_id=2)
+        rules.revoke_reward(s, s.recent_rewards[-1])
+        self.assertEqual(s.trade["common"], [1, 0])
+
+    def test_undo_of_completing_seed_takes_result_back_and_redo_matches(self):
+        s = self.farm()
+        for rid in (1, 2, 3):
+            rules.grant_seed(s, "corn", revlog_id=rid)
+        (got,) = s.bag
+        rules.revoke_reward(s, s.recent_rewards[-1])  # Ctrl+Z
+        self.assertEqual((s.bag, s.trade["common"]), ({}, [TRADE_UP_COST - 1, 0]))
+        rules.grant_seed(s, "corn", revlog_id=4)  # answer again
+        self.assertEqual(s.bag, {got: 1})  # same plant: no re-rolling
+
+    def test_turning_it_off(self):
+        s = self.farm()
+        rules.set_trade_up(s, "corn", False)
+        rules.grant_seed(s, "corn")
+        self.assertEqual(s.bag, {"corn": 1})
+
+    def test_choice_and_progress_survive_save(self):
+        s = self.farm()
+        rules.grant_seed(s, "corn")
+        again = FarmState.from_dict(s.to_dict())
+        self.assertEqual((again.trade_up, again.trade), ({"corn"}, {"common": [1, 0]}))
+        # the earlier auto-sell choice carries over; unmastered claims are ignored
+        old = FarmState.from_dict({"almanac": {"corn": MAX_TIER}, "autosell": ["corn", "rose"]})
+        self.assertEqual(old.trade_up, {"corn"})
+
+
+class TrophyGardenTests(unittest.TestCase):
+    def test_only_golden_crops(self):
+        s = FarmState(tiles={"0,0": Plant("corn", 6)})
+        with self.assertRaises(rules.GameError):
+            rules.place_trophy(s, "0,0")
+        self.assertEqual(s.trophies, {})
+
+    def test_place_many_and_take_back(self):
+        s = FarmState(tiles={f"{x},0": Plant("corn", MAX_TIER) for x in range(3)})
+        for x in range(3):
+            rules.place_trophy(s, f"{x},0")
+        self.assertEqual((s.trophies, s.tiles), ({"corn": 3}, {}))  # duplicates allowed
+        back = rules.take_trophy(s, "corn")
+        self.assertEqual(s.tiles[back["tile"]], Plant("corn", MAX_TIER))
+        self.assertEqual(s.trophies, {"corn": 2})
+
+    def test_take_back_needs_room_and_a_trophy(self):
+        s = FarmState(width=1, height=1, tiles={"0,0": Plant("rose", 1)}, trophies={"corn": 1})
+        with self.assertRaises(rules.GameError):
+            rules.take_trophy(s, "corn")
+        with self.assertRaises(rules.GameError):
+            rules.take_trophy(FarmState(), "corn")
+
+    def test_no_limit_on_display_but_bonuses_are_capped(self):
+        s = FarmState(trophies={"corn": 500, "tomato": 500, "rose": 500, "lemon": 500, "coffee": 500})
+        self.assertEqual(
+            rules.trophy_bonuses(s),
+            {"price_pct": 25, "bag_slots": 40, "rare_odds_pct": 50, "packet_seeds": 3, "bonus_seed_pct": 10},
+        )
+        self.assertEqual(rules.pair_chance_pct(s, "corn"), 50)
+
+    def test_each_rarity_gives_its_own_bonus(self):
+        none = {"price_pct": 0, "bag_slots": 0, "rare_odds_pct": 0, "packet_seeds": 0, "bonus_seed_pct": 0}
+        cases = {
+            "corn": {"price_pct": 1},  # common
+            "tomato": {"bag_slots": 2},  # uncommon
+            "rose": {"rare_odds_pct": 2},  # rare
+            "lemon": {"packet_seeds": 1},  # epic
+            "coffee": {"bonus_seed_pct": 1},  # legendary
+        }
+        for species, expected in cases.items():
+            self.assertEqual(rules.trophy_bonuses(FarmState(trophies={species: 1})), {**none, **expected})
+
+    def test_common_trophies_raise_prices(self):
+        plain = rules.plant_price(FarmState(), "rose", 5)
+        boosted = rules.plant_price(FarmState(trophies={"corn": 10}), "rose", 5)
+        self.assertEqual(boosted, round(plain * 1.10))
+
+    def test_uncommon_trophies_grow_the_bag(self):
+        s = FarmState(bag={"corn": BAG_START}, trophies={"tomato": 1})
+        self.assertFalse(s.bag_full())
+        rules.grant_seed(s, "corn")
+        rules.grant_seed(s, "corn")
+        self.assertEqual((s.bag_total(), s.coins), (BAG_START + 2, 0))
+        self.assertTrue(s.bag_full())
+
+    def test_rare_trophies_shift_odds(self):
+        rng = random.Random(4)
+        base = sum(rules.roll_rarity(rng) in ("rare", "epic", "legendary") for _ in range(20000))
+        rng = random.Random(4)
+        boosted = sum(
+            rules.roll_rarity(rng, rare_boost_pct=50) in ("rare", "epic", "legendary")
+            for _ in range(20000)
+        )
+        self.assertGreater(boosted, base * 1.3)
+
+    def test_epic_trophies_add_packet_seeds(self):
+        s = FarmState(salt=1, trophies={"lemon": 2}, bag_capacity=200)
+        self.assertEqual(len(rules.claim_packet(s, day=1, deck_id=1)), PACKET_SIZE + 2)
+
+    def test_legendary_trophies_give_bonus_seeds(self):
+        s = FarmState(salt=1, trophies={"coffee": 10}, bag_capacity=200)  # 10% chance
+        seeds = sum(len(rules.reward_review(s, card, 1)) for card in range(2000))
+        self.assertTrue(2000 * 1.06 < seeds < 2000 * 1.14, seeds)
+
+    def test_own_species_seeds_come_in_pairs(self):
+        s = FarmState(salt=2, trophies={"corn": 5}, bag_capacity=200)  # 50% for corn
+        corn_reviews = pairs = 0
+        for card in range(3000):
+            before = dict(s.bag)
+            got = rules.reward_review(s, card, 1)
+            s.bag = before  # keep the bag from filling up
+            if got[0] == "corn":
+                corn_reviews += 1
+                pairs += got.count("corn") == 2
+            else:
+                self.assertEqual(len(got), 1)  # other plants are unaffected
+        self.assertTrue(0.42 < pairs / corn_reviews < 0.58, (pairs, corn_reviews))
+
+    def test_review_reward_is_repeatable_and_undoable(self):
+        s = FarmState(salt=3, trophies={"coffee": 10, "corn": 5}, bag_capacity=200)
+        card = next(c for c in range(5000) if len(rules.reward_review(FarmState(salt=3, trophies=dict(s.trophies), bag_capacity=200), c, 1)) > 1)
+        info = {}
+        first = rules.reward_review(s, card, 1, revlog_id=77, review_day=9, info=info)
+        self.assertEqual(info["bonus"], first[1:])
+        self.assertEqual(s.review_days, {9: 1})  # bonus seeds aren't extra reviews
+        for reward in [r for r in s.recent_rewards if r["rid"] == 77]:
+            rules.revoke_reward(s, reward)  # Ctrl+Z takes all of them back
+        self.assertEqual((s.bag, s.review_days), ({}, {9: 0}))
+        self.assertEqual(rules.reward_review(s, card, 1), first)  # and no re-roll
+
+    def test_trophies_survive_save(self):
+        s = FarmState(trophies={"corn": 2, "coffee": 1})
+        self.assertEqual(FarmState.from_dict(s.to_dict()).trophies, s.trophies)
+        self.assertEqual(FarmState.from_dict({"trophies": {"dragonfruit": 3}}).trophies, {})
 
 
 class SettingsTests(unittest.TestCase):
