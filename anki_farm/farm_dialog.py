@@ -133,6 +133,13 @@ class FarmWindow(QDialog):
         msg = json.loads(cmd[len("farm:") :])
         op = msg.get("op")
 
+        if op == "open":
+            # the farm's own menu; only the page windows, never anything else
+            view = msg.get("view")
+            if view in VIEWS and view != "farm":
+                open_window(view)
+            return None
+
         if op == "setting":
             try:
                 value = settings.clean(msg.get("key"), msg.get("value"))

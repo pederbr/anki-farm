@@ -173,6 +173,19 @@
               <rect x="5" y="13" width="2" height="2"/><rect x="11" y="13" width="2" height="2"/>
             </svg>
           </button>
+          <div class="menu-wrap">
+            <button class="menu-btn" title="Menu" aria-label="Menu" aria-haspopup="true" aria-expanded="false">
+              <svg viewBox="0 0 16 16" width="22" height="22" shape-rendering="crispEdges" fill="currentColor" aria-hidden="true">
+                <rect x="2" y="3" width="12" height="2"/><rect x="2" y="7" width="12" height="2"/><rect x="2" y="11" width="12" height="2"/>
+              </svg>
+            </button>
+            <div class="menu" role="menu" hidden>
+              <button role="menuitem" data-view="almanac">Almanac</button>
+              <button role="menuitem" data-view="garden">Trophy Garden</button>
+              <button role="menuitem" data-view="settings">Settings</button>
+              <button role="menuitem" data-view="howto">How to Play</button>
+            </div>
+          </div>
         </header>
         <div class="main">
           <section class="board-wrap">
@@ -215,6 +228,19 @@
     el.trophyDrop = root.querySelector(".trophy-drop");
     el.shop = root.querySelector(".shop");
     el.shopBtn = root.querySelector(".shop-btn");
+    el.menuBtn = root.querySelector(".menu-btn");
+    el.menu = root.querySelector(".menu");
+    el.menuBtn.addEventListener("click", () => toggleMenu());
+    el.menu.addEventListener("click", (e) => {
+      const item = e.target.closest("[data-view]");
+      if (!item) return;
+      toggleMenu(false);
+      Sfx.play("pick");
+      send({ op: "open", view: item.dataset.view }); // each opens in its own window
+    });
+    document.addEventListener("pointerdown", (e) => {
+      if (!e.target.closest(".menu-wrap")) toggleMenu(false);
+    });
     el.shopBtn.addEventListener("click", () => {
       shopOpen = !shopOpen;
       Sfx.play("pick");
@@ -345,6 +371,12 @@
     const affordable = offers.some(([, cost]) => state.coins >= cost);
     el.shopBtn.classList.toggle("can-buy", affordable);
     el.shopBtn.title = affordable ? "Shop: you can afford an upgrade" : "Shop";
+  }
+
+  function toggleMenu(open = el.menu.hidden) {
+    el.menu.hidden = !open;
+    el.menuBtn.classList.toggle("open", open);
+    el.menuBtn.setAttribute("aria-expanded", String(open));
   }
 
   function trophyTotal() {
@@ -560,7 +592,7 @@
         <ul>
           <li>Every time you <b>complete a card</b> you get one random seed: a passed review, or a new card graduating from learning. Learning steps and relearning don't count yet — the seed comes when the card is done.</li>
           <li>The answer button doesn't matter. Again, Hard, Good and Easy are all worth the same, so play never pushes you to answer differently.</li>
-          <li>Answers quicker than your <i>minimum answer time</i> (Anki Farm menu → Settings) earn nothing.</li>
+          <li>Answers quicker than your <i>minimum answer time</i> (Settings, in the menu) earn nothing.</li>
           <li>Mature cards (interval of ${r.matureIvl}+ days) roll rarer seeds more often.</li>
           <li><b>Studying on your phone?</b> Those reviews earn seeds too. They're paid out here after you sync (up to ${r.catchUpDays} days back).</li>
           <li><b>Seed packet:</b> clear everything due in a deck (at least ${r.packetMinReviews} reviews in it today) for ${r.packetSize} bonus seeds, one of them ${r.packetRarity} or better. Once per deck per day, up to ${r.packetsPerDay} a day.</li>
@@ -585,7 +617,7 @@
         </ul>
         <h3>The trophy garden</h3>
         <ul>
-          <li>Instead of selling a golden crop, put it on display: when you pick one up, a <b>Display in trophy garden</b> strip appears under the Market crate. Open the garden from the Anki Farm menu. You can show as many as you like, including several of the same plant, and take them back whenever you want.</li>
+          <li>Instead of selling a golden crop, put it on display: when you pick one up, a <b>Display in trophy garden</b> strip appears under the Market crate. Open the garden from the menu icon in the farm's header, or the Anki Farm menu. You can show as many as you like, including several of the same plant, and take them back whenever you want.</li>
           <li>Each trophy gives a small permanent bonus that depends on its rarity:
             ${Object.entries(r.trophy).map(([key, [rarity, per, cap]]) =>
               `<br>${cat.rarities[rarity]}: ${TROPHY_BONUS_TEXT[key](per)} (up to ${cap})`).join("")}</li>
@@ -594,7 +626,7 @@
         <h3>Rarity</h3>
         <div class="rarity-list"></div>
         <h3>The Almanac</h3>
-        <p>Every plant and tier you grow is recorded in the Almanac (Anki Farm menu → Almanac, or the panel under your decks). Can you grow a golden crop of every kind?</p>
+        <p>Every plant and tier you grow is recorded in the Almanac (the menu icon in the farm's header, the Anki Farm menu, or the panel under your decks). Can you grow a golden crop of every kind?</p>
       </div>`);
     const strip = frag.querySelector(".tier-strip");
     for (const tier of tiers) {

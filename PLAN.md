@@ -87,7 +87,7 @@ Higher rarity is worth more coins, and some plants can only be merged a limited 
 
 ### Trophy garden (built)
 
-Golden crops can be put on display instead of sold: pick one up in the farm window and a slim **Display in trophy garden** strip appears under the Market crate; drop it there. (The strip is hidden the rest of the time.) The garden has its own window, opened only from the menu (Anki Farm → Trophy Garden), with a wooden shelf per rarity, and every crop is shown individually. There is no limit on how many can be displayed, including several of the same plant; each *bonus* is capped instead. Clicking a trophy moves it back to the farm.
+Golden crops can be put on display instead of sold: pick one up in the farm window and a slim **Display in trophy garden** strip appears under the Market crate; drop it there. (The strip is hidden the rest of the time.) The garden has its own window, opened from the Anki Farm menu or the farm's own ☰ menu, with a wooden shelf per rarity, and every crop is shown individually. There is no limit on how many can be displayed, including several of the same plant; each *bonus* is capped instead. Clicking a trophy moves it back to the farm.
 
 | Trophy rarity | Bonus per trophy | Cap |
 |---|---|---|

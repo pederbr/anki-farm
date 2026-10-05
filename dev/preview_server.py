@@ -66,7 +66,12 @@ async function call(msg) {
   const payload = await r.json();
   if (payload) AnkiFarm.render(payload);
 }
-window.pycmd = (m) => { call(m); };
+window.pycmd = (m) => {
+  // in Anki, Python opens these windows; here a browser popup stands in
+  const open = m.match(/"op":"open","view":"([a-z]+)"/);
+  if (open) return void window.open("/?page=" + open[1], open[1], "width=640,height=680");
+  call(m);
+};
 window.addEventListener("DOMContentLoaded", async () => {
   const page = new URLSearchParams(location.search).get("page") || "farm";
   AnkiFarm.init(await (await fetch("/catalog")).json(), page);

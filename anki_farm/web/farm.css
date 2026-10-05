@@ -115,6 +115,70 @@ body {
   display: none;
 }
 
+.menu-wrap {
+  position: relative;
+}
+
+/* the shop icon may be gone (nothing left to buy): keep the menu right-aligned */
+.shop-btn[hidden] + .menu-wrap {
+  margin-left: auto;
+}
+
+.shop-btn:not([hidden]) + .menu-wrap {
+  margin-left: -8px; /* the header's 16px gap is a lot between two icons */
+}
+
+.menu-btn {
+  display: flex;
+  padding: 3px 6px;
+  color: #fff6e0;
+  background: var(--wood-dark);
+  border: 0;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.menu-btn.open {
+  background: var(--gold);
+  color: var(--wood-dark);
+}
+
+.menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 120;
+  min-width: 170px;
+  display: flex;
+  flex-direction: column;
+  padding: 4px;
+  background: var(--paper);
+  border: 3px solid var(--wood-dark);
+  border-radius: 6px;
+  box-shadow: 0 4px 0 rgba(0, 0, 0, 0.3);
+}
+
+.menu[hidden] {
+  display: none;
+}
+
+.menu button {
+  font: inherit;
+  font-size: 20px;
+  line-height: 1;
+  text-align: left;
+  padding: 6px 10px 4px;
+  color: var(--ink);
+  background: none;
+  border: 0;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.menu button:hover {
+  background: var(--paper-dark);
+}
+
 .shop-btn.open {
   background: var(--gold);
   color: var(--wood-dark);
