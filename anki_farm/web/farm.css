@@ -979,8 +979,12 @@ body {
   cursor: pointer;
 }
 
-.trophy:hover {
-  transform: translateY(-3px);
+/* Lift what's drawn, not the button: moving the button itself carried its
+   hover area away from a pointer near its bottom edge, so it dropped back,
+   was hovered again, and flickered up and down. `translate` (not
+   `transform`) leaves the sparkles' own animation alone. */
+.trophy:hover > * {
+  translate: 0 -3px;
 }
 
 /* ---- pages: Almanac / Settings / How to play (own windows) ------------ */
