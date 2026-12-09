@@ -191,11 +191,17 @@
           <section class="board-wrap">
             <div class="board"></div>
             <div class="info"></div>
+            <section class="orders">
+              <h2>Orders <small>New orders every day</small></h2>
+              <div class="order-list"></div>
+            </section>
             <section class="shop">
               <h2>Shop</h2>
               <div class="shop-items">
                 <button class="btn shop-item expand"></button>
                 <button class="btn shop-item bag-up"></button>
+                <button class="btn shop-item build" data-building="barn"></button>
+                <button class="btn shop-item build" data-building="greenhouse"></button>
               </div>
             </section>
           </section>
@@ -205,6 +211,10 @@
             <div class="bag-actions">
               <button class="btn plant-all">Plant all</button>
               <p class="hint">Drag a seed onto the soil, or click a seed and then a tile.</p>
+            </div>
+            <div class="barn" hidden>
+              <h3>Barn <span class="barn-count"></span></h3>
+              <div class="barn-slots"></div>
             </div>
             <div class="crate" title="Drag a plant or seed here to sell it">
               <b>Market crate</b>
@@ -248,6 +258,22 @@
       if (shopOpen) el.shop.scrollIntoView({ block: "nearest", behavior: "smooth" });
     });
     el.undoSale = root.querySelector(".undo-sale");
+    el.orders = root.querySelector(".order-list");
+    el.barn = root.querySelector(".barn");
+    el.barnSlots = root.querySelector(".barn-slots");
+    el.barnCount = root.querySelector(".barn-count");
+    el.builds = [...root.querySelectorAll(".build")];
+    for (const b of el.builds) b.addEventListener("click", () => send({ op: "build", building: b.dataset.building }));
+    el.orders.addEventListener("click", (e) => {
+      const fill = e.target.closest(".fill");
+      if (fill) send({ op: "fill_order", order: Number(fill.dataset.order) });
+    });
+    el.barnSlots.addEventListener("pointerover", (e) => {
+      if (drag) return;
+      const item = e.target.closest(".barn-item");
+      const p = item && state.barn[Number(item.dataset.slot)];
+      setInfo(p ? describe(p[0], p[1]) : undefined);
+    });
 
     el.plantAll.addEventListener("click", () => send({ op: "plant_all" }));
     el.bagUp.addEventListener("click", () => send({ op: "upgrade_bag" }));
@@ -276,6 +302,8 @@
     drawStats();
     drawBoard();
     drawBag();
+    drawBarn();
+    drawOrders();
     drawMarket();
     setInfo();
     if (payload.event) playEvent(payload.event);
@@ -285,8 +313,12 @@
     const s = state.stats;
     const found = Object.values(state.almanac).reduce((a, b) => a + b, 0);
     const total = Object.keys(cat.species).length * cat.maxTier;
+    const [from, to] = state.levelXp;
+    const into = state.xp - from;
     el.stats.innerHTML =
-      `<span>Coins <b>${state.coins}</b></span>` +
+      `<span class="lvl" title="Farmer level ${state.level}: ${into}/${to - from} XP to level ${state.level + 1}">` +
+      `Lv <b>${state.level}</b><i class="xpbar"><u style="width:${(100 * into) / (to - from)}%"></u></i></span>` +
+      `<span class="coins">Coins <b>${state.coins}</b></span>` +
       `<span>Seeds <b>${s.seeds_earned || 0}</b></span>` +
       `<span>Merges <b>${s.merges || 0}</b></span>` +
       `<span>Golden <b>${s.golden_crops || 0}</b></span>` +
@@ -346,6 +378,94 @@
     }
   }
 
+  function drawBarn() {
+    const slots = state.barnSlots;
+    el.barn.hidden = !slots;
+    if (!slots) return;
+    el.barnCount.textContent = `${state.barn.length}/${slots}`;
+    el.barnSlots.innerHTML = "";
+    for (let i = 0; i < slots; i++) {
+      const slot = document.createElement("div");
+      slot.className = "barn-slot";
+      const p = state.barn[i];
+      if (p) {
+        const item = plantEl(p[0], p[1]);
+        item.classList.add("barn-item");
+        item.dataset.slot = i;
+        slot.appendChild(item);
+      }
+      el.barnSlots.appendChild(slot);
+    }
+  }
+
+  // every plant on the farm and in the barn, as "species:tier" -> count
+  function plantsOnHand() {
+    const have = {};
+    for (const [sp, tier] of [...Object.values(state.tiles), ...state.barn]) {
+      have[`${sp}:${tier}`] = (have[`${sp}:${tier}`] || 0) + 1;
+    }
+    return have;
+  }
+
+  function drawOrders() {
+    const have = plantsOnHand();
+    el.orders.innerHTML = "";
+    state.orders.forEach((o, i) => {
+      const card = document.createElement("div");
+      card.className = "order" + (o.done ? " done" : "");
+      card.dataset.order = i;
+      let ready = false;
+      const lines = o.want
+        .map(([sp, tier, count, got]) => {
+          const left = count - got;
+          if (left > 0 && have[`${sp}:${tier}`]) ready = true;
+          const name = `${cat.species[sp].name} – ${cat.tierNames[tier]}`;
+          return (
+            `<li class="${left <= 0 ? "got" : ""}" title="${name}">` +
+            `<span class="order-plant t${tier}"></span>` +
+            `<span class="order-n">${got}/${count}</span></li>`
+          );
+        })
+        .join("");
+      const [coins, xp] = o.reward;
+      card.innerHTML =
+        `<b class="who">${o.who}</b><ul>${lines}</ul>` +
+        (o.done
+          ? `<span class="thanks">Done. Thank you!</span>`
+          : `<div class="foot"><span class="reward">${coins} coins · ${xp} XP</span>` +
+            `<button class="fill" data-order="${i}" ${ready ? "" : "disabled"} ` +
+            `title="${ready ? "Hand over what the farm and barn have" : "Grow these plants, then drag them here"}">Deliver</button></div>`);
+      // sprites go in after innerHTML so they keep their style
+      card.querySelectorAll(".order-plant").forEach((slot, j) => {
+        const [sp, tier] = o.want[j];
+        slot.appendChild(spriteEl(sp, tier));
+      });
+      el.orders.appendChild(card);
+    });
+  }
+
+  // a building's shop button: locked, buildable/upgradable, or gone at max
+  function drawBuilding(btn) {
+    const id = btn.dataset.building;
+    const b = cat.buildings[id];
+    const next = state.nextBuildings[id];
+    const have = state.buildings[id] || 0;
+    btn.hidden = !next;
+    if (!next) return null;
+    const [value, cost] = next;
+    const what = id === "barn" ? `${value} plant slots` : `+${value}% Rare+ odds`;
+    if (state.level < b.level) {
+      btn.innerHTML = `<b>${b.name}</b><span>${what}</span><i>Unlocks at level ${b.level}</i>`;
+      btn.disabled = true;
+      btn.title = `Reach farmer level ${b.level} to build the ${b.name.toLowerCase()}`;
+      return null;
+    }
+    btn.innerHTML = `<b>${have ? `${b.name} level ${have + 1}` : `Build ${b.name}`}</b><span>${what}</span><i>${cost} coins</i>`;
+    btn.disabled = state.coins < cost;
+    btn.title = state.coins < cost ? `You need ${cost - state.coins} more coins` : "";
+    return next;
+  }
+
   function drawMarket() {
     const next = state.nextExpansion;
     el.expand.hidden = !next;
@@ -363,9 +483,11 @@
     el.crateText.textContent = "Drag a plant here to sell it";
     // the shop only shows after its icon is clicked; with nothing left to
     // buy, the icon goes away too
-    const offers = [state.nextExpansion, state.nextBagUpgrade].filter(Boolean);
-    el.shopBtn.hidden = !offers.length;
-    el.shop.hidden = !shopOpen || !offers.length;
+    const buildable = el.builds.map(drawBuilding);
+    const offers = [state.nextExpansion, state.nextBagUpgrade, ...buildable].filter(Boolean);
+    const anything = offers.length || el.builds.some((b) => !b.hidden);
+    el.shopBtn.hidden = !anything;
+    el.shop.hidden = !shopOpen || !anything;
     el.shopBtn.classList.toggle("open", !el.shop.hidden);
     el.shopBtn.setAttribute("aria-expanded", String(!el.shop.hidden));
     const affordable = offers.some(([, cost]) => state.coins >= cost);
@@ -623,6 +745,22 @@
               `<br>${cat.rarities[rarity]}: ${TROPHY_BONUS_TEXT[key](per)} (up to ${cap})`).join("")}</li>
           <li>Every trophy also gives new seeds of <b>its own plant</b> a ${r.trophyPair[0]}% chance to come as a pair (up to ${r.trophyPair[1]}%).</li>
         </ul>
+        <h3>Orders and farmer level</h3>
+        <ul>
+          <li>Villagers post <b>orders</b> under the farm, asking for plants of a certain tier. Drag a matching plant onto an order to hand it over, or press <b>Deliver</b> to hand over everything the farm and barn already have. You can fill an order bit by bit.</li>
+          <li>A finished order pays ${r.orderCoinFactor}× what its plants would sell for, plus ${r.orderXpPerTier} XP for every tier asked for. New orders arrive every day, and unfinished ones leave with the day, so there's never anything to lose.</li>
+          <li>Every merge gives XP too: one less than the tier it makes (a sprout 1, a golden crop ${cat.maxTier - 1}). Level <i>L</i> takes ${r.xpPerLevel}×<i>L</i> XP to finish, and each new level pays ${r.levelUpCoins}× its number in coins.</li>
+          <li>Higher levels bring more orders a day (${r.orderSlots.map(([lvl, n]) => `${n} from level ${lvl}`).join(", ")}), bigger requests, and new buildings.</li>
+        </ul>
+        <h3>Buildings</h3>
+        <ul>
+          ${Object.entries(cat.buildings).map(([id, b]) => `<li><b>${b.name}</b> (from level ${b.level}): ${
+            id === "barn"
+              ? "storage off the board. Drag a plant into it to keep it safe, and drag it back onto the soil (or onto an order, the crate or the trophy strip) when you need it"
+              : "better odds of Rare and better seeds, on top of any trophies"
+          }. ${b.levels.map(([v, cost], i) => `Level ${i + 1}: ${id === "barn" ? `${v} slots` : `+${v}%`} for ${cost}`).join(", ")}.</li>`).join("")}
+          <li>Buy them in the <b>Shop</b>, like the farm and bag upgrades.</li>
+        </ul>
         <h3>Rarity</h3>
         <div class="rarity-list"></div>
         <h3>The Almanac</h3>
@@ -755,9 +893,41 @@
         const [x, y] = tile.dataset.key.split(",").map(Number);
         if (x === ev.size - 1 || y === ev.size - 1) tile.animate([{ opacity: 0 }, { opacity: 1 }], 500);
       }
+    } else if (ev.kind === "deliver") {
+      const card = el.orders.children[ev.order];
+      if (ev.done) {
+        Sfx.play("packet");
+        toast(`${state.orders[ev.order].who}'s order is done! +${ev.coins} coins, +${ev.xp} XP`, true);
+        coinPop();
+        if (card) burst(card, 14);
+      } else {
+        Sfx.play("coin");
+        if (card) card.animate([{ background: "var(--gold)" }, { background: "" }], 500);
+      }
+    } else if (ev.kind === "build") {
+      Sfx.play("expand");
+      const b = cat.buildings[ev.building];
+      const what = ev.building === "barn" ? `${ev.value} plant slots` : `+${ev.value}% odds of Rare and better seeds`;
+      toast(ev.building_level === 1 ? `You built the ${b.name}: ${what}!` : `${b.name} upgraded: ${what}!`, true);
+    } else if (ev.kind === "store") {
+      Sfx.play("move");
+      const slot = el.barnSlots.children[ev.slot];
+      if (slot && slot.firstChild) slot.firstChild.classList.add("plant-in");
     } else if (ev.kind === "error") {
       Sfx.play("error");
     }
+    if (ev.level) levelUp(ev);
+  }
+
+  // shown after the move's own message, so neither hides the other
+  function levelUp(ev) {
+    setTimeout(() => {
+      Sfx.play("expand");
+      const unlocked = ev.unlocks && ev.unlocks.length ? ` Unlocked: ${ev.unlocks.join(", ")}.` : "";
+      toast(`Farmer level ${ev.level}! +${ev.level_coins} coins.${unlocked}`, true);
+      const lvl = el.stats.querySelector(".lvl");
+      if (lvl) lvl.animate([{ transform: "scale(1.3)" }, { transform: "scale(1)" }], 500);
+    }, ev.kind === "xp" ? 0 : 1300);
   }
 
   function flashBag(species) {
@@ -768,7 +938,7 @@
   }
 
   function coinPop() {
-    const c = el.stats.querySelector("b");
+    const c = el.stats.querySelector(".coins b");
     if (c) c.animate([{ transform: "scale(1.6)", color: "#fff" }, { transform: "scale(1)" }], 400);
     el.crate.animate([{ background: "var(--gold)" }, { background: "" }], 500);
   }
@@ -804,7 +974,12 @@
     const plant = e.target.closest(".plant");
     const item = e.target.closest(".bag-item");
     const tile = e.target.closest(".tile");
-    if (plant && tile) {
+    const stored = e.target.closest(".barn-item");
+    if (stored) {
+      const slot = Number(stored.dataset.slot);
+      const [species, tier] = state.barn[slot];
+      press = { from: "barn", slot, species, tier, source: stored, x: e.clientX, y: e.clientY };
+    } else if (plant && tile) {
       const [species, tier] = state.tiles[tile.dataset.key];
       press = { from: "tile", key: tile.dataset.key, species, tier, source: plant, x: e.clientX, y: e.clientY };
     } else if (item) {
@@ -839,9 +1014,20 @@
       : `${cat.species[drag.species].name} sells for ${price(drag.species, drag.tier)}`;
     const overTrophy = !!(target && target.closest(".trophy-drop"));
     el.trophyDrop.classList.toggle("drop-target", overTrophy);
+    const order = target && target.closest(".order.can-take");
+    for (const o of el.orders.children) o.classList.toggle("drop-target", o === order);
+    const overBarn = !!(target && target.closest(".barn.armed"));
+    el.barn.classList.toggle("drop-target", overBarn);
     const overBag =
-      !overCrate && !overTrophy && drag.from === "tile" && drag.tier === 1 && target && target.closest(".bag");
+      !overCrate && !overTrophy && !overBarn && drag.from === "tile" && drag.tier === 1 && target && target.closest(".bag");
     el.bag.classList.toggle("drop-target", !!overBag);
+  }
+
+  // orders that still need this plant
+  function ordersWanting(species, tier) {
+    return state.orders
+      .map((o, i) => (!o.done && o.want.some(([sp, t, n, got]) => sp === species && t === tier && got < n) ? i : -1))
+      .filter((i) => i >= 0);
   }
 
   function startDrag(p) {
@@ -859,7 +1045,10 @@
     Sfx.play("pick");
     el.crate.classList.add("armed");
     // the trophy garden strip only shows up while a golden crop is in hand
-    el.trophyDrop.hidden = !(p.from === "tile" && p.tier === cat.maxTier);
+    el.trophyDrop.hidden = !(p.from !== "bag" && p.tier === cat.maxTier);
+    const wanting = p.from === "bag" ? [] : ordersWanting(p.species, p.tier);
+    for (const i of wanting) el.orders.children[i].classList.add("can-take");
+    el.barn.classList.toggle("armed", p.from === "tile" && state.barn.length < state.barnSlots);
     // highlight where this can go
     for (const tile of el.board.children) {
       const t = state.tiles[tile.dataset.key];
@@ -877,12 +1066,22 @@
       const overCrate = target && target.closest(".crate");
       const overTrophy = target && target.closest(".trophy-drop");
       const overBag = target && target.closest(".bag");
+      const overOrder = target && target.closest(".order.can-take");
+      const overBarn = target && target.closest(".barn.armed");
       const d = drag;
       cancelDrag();
+      // where the plant comes from: a tile or a barn slot
+      const src = d.from === "barn" ? { barn: d.slot } : { tile: d.key };
       if (overTrophy) {
-        send({ op: "trophy", tile: d.key });
+        send({ op: "trophy", ...src });
       } else if (overCrate) {
-        send(d.from === "tile" ? { op: "sell", tile: d.key } : { op: "sell", species: d.species });
+        send(d.from === "bag" ? { op: "sell", species: d.species } : { op: "sell", ...src });
+      } else if (overOrder) {
+        send({ op: "deliver", order: Number(overOrder.dataset.order), ...src });
+      } else if (tile && d.from === "barn") {
+        send({ op: "from_barn", barn: d.slot, tile: tile.dataset.key });
+      } else if (overBarn && d.from === "tile") {
+        send({ op: "store", tile: d.key });
       } else if (tile && d.from === "tile" && tile.dataset.key !== d.key) {
         send({ op: "move", src: d.key, dst: tile.dataset.key });
       } else if (tile && d.from === "bag") {
@@ -915,6 +1114,8 @@
     el.crateText.textContent = "Drag a plant here to sell it";
     el.trophyDrop.classList.remove("drop-target");
     el.trophyDrop.hidden = true;
+    el.barn.classList.remove("armed", "drop-target");
+    for (const o of el.orders.children) o.classList.remove("can-take", "drop-target");
     for (const tile of el.board.children) tile.classList.remove("hover", "can-merge", "can-drop");
     drag = null;
   }

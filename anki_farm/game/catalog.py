@@ -130,3 +130,44 @@ def species_in_rarity(rarity: str) -> list[Species]:
 def seeds_for_tier(tier: int) -> int:
     """How many tier-1 seeds a plant of this tier is worth."""
     return 2 ** (tier - 1)
+
+
+# ---- goals (M4) ------------------------------------------------------------
+# Farmer level. Every merge gives XP equal to the tier it made minus one
+# (a sprout 1, a golden crop 6), and every finished order gives more.
+# Going from level L to L+1 takes XP_PER_LEVEL × L XP. Each new level pays
+# LEVEL_UP_COINS × that level in coins.
+XP_PER_LEVEL = 40
+LEVEL_UP_COINS = 20
+
+# Orders board: villagers ask for plants and pay well for them. A new set
+# arrives every day; unfinished orders leave with the day. The board grows
+# with your level: (farmer level, order slots).
+ORDER_SLOTS = ((1, 2), (3, 3), (6, 4))
+# An order pays ORDER_COIN_FACTOR × what its plants would sell for (base
+# prices, before trophy and mastery bonuses), plus ORDER_XP_PER_TIER XP for
+# every tier asked for (2× a Mature crop is 10 tiers = 30 XP).
+ORDER_COIN_FACTOR = 2
+ORDER_XP_PER_TIER = 3
+# The highest tier an order asks for: 2 + level // 2, never above this, and
+# never more than one tier past what you've grown of that plant.
+ORDER_MAX_TIER = 6
+VILLAGERS = (
+    "Old Maple",
+    "Bram the miller",
+    "Juniper",
+    "Tilly",
+    "Hollis the baker",
+    "Fern",
+    "Mossy Pete",
+    "Wren",
+)
+
+# Buildings: bought in the Shop once your farmer level is high enough, then
+# upgraded. id -> (name, level needed, ((value at that level, price), ...)).
+#   barn: plant slots off the board, for plants of any tier
+#   greenhouse: +% weight of Rare-and-better seeds (on top of trophies)
+BUILDINGS: dict[str, tuple[str, int, tuple[tuple[int, int], ...]]] = {
+    "barn": ("Barn", 2, ((4, 300), (8, 900), (12, 2400))),
+    "greenhouse": ("Greenhouse", 4, ((5, 600), (10, 1800), (15, 4500))),
+}

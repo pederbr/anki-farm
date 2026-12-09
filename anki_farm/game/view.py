@@ -8,12 +8,17 @@ from .catalog import (
     ALMANAC_ORDER,
     BAG_START,
     BAG_UPGRADES,
+    BUILDINGS,
     EXPANSIONS,
+    LEVEL_UP_COINS,
     MASTERY_BONUS,
     MASTERY_PRICE_BONUS,
     MATURE_IVL,
     MATURE_RARITY_BOOST,
     MAX_TIER,
+    ORDER_COIN_FACTOR,
+    ORDER_SLOTS,
+    ORDER_XP_PER_TIER,
     PACKET_GUARANTEED_RARITY,
     PACKET_MIN_REVIEWS,
     PACKET_SIZE,
@@ -31,15 +36,20 @@ from .catalog import (
     TROPHY_PAIR_PCT,
     TROPHY_PRICE_PCT,
     TROPHY_RARE_ODDS_PCT,
+    XP_PER_LEVEL,
 )
 from .rules import (
     next_bag_upgrade,
+    next_building,
     next_expansion,
+    order_reward,
+    order_slots,
     pair_chance_pct,
     plant_price,
+    rare_boost_pct,
     trophy_bonuses,
 )
-from .state import CATCH_UP_DAYS, FarmState
+from .state import CATCH_UP_DAYS, FarmState, xp_for_level
 
 
 def catalog_json() -> dict[str, Any]:
@@ -80,6 +90,16 @@ def catalog_json() -> dict[str, Any]:
             "trophyPair": list(TROPHY_PAIR_PCT),
             "bagStart": BAG_START,
             "bagUpgrades": [list(u) for u in BAG_UPGRADES],
+            "xpPerLevel": XP_PER_LEVEL,
+            "levelUpCoins": LEVEL_UP_COINS,
+            "orderSlots": [list(o) for o in ORDER_SLOTS],
+            "orderCoinFactor": ORDER_COIN_FACTOR,
+            "orderXpPerTier": ORDER_XP_PER_TIER,
+        },
+        # id -> {"name", "level": farmer level needed, "levels": [[value, price], ...]}
+        "buildings": {
+            b: {"name": name, "level": need, "levels": [list(lv) for lv in levels]}
+            for b, (name, need, levels) in BUILDINGS.items()
         },
     }
 
@@ -87,6 +107,7 @@ def catalog_json() -> dict[str, Any]:
 def state_json(state: FarmState) -> dict[str, Any]:
     bag_upgrade = next_bag_upgrade(state)
     bonuses = trophy_bonuses(state)
+    level = state.level()
     return {
         "w": state.width,
         "h": state.height,
@@ -113,6 +134,20 @@ def state_json(state: FarmState) -> dict[str, Any]:
         "nextBagUpgrade": (
             [bag_upgrade[0] + bonuses["bag_slots"], bag_upgrade[1]] if bag_upgrade else None
         ),
+        "xp": state.xp,
+        "level": level,
+        # XP at the start of this level and at the next one
+        "levelXp": [xp_for_level(level), xp_for_level(level + 1)],
+        "orders": [
+            {**o, "reward": list(order_reward(o))} for o in state.orders.get("list", [])
+        ],
+        "orderSlots": order_slots(state),
+        "buildings": dict(state.buildings),
+        # building id -> [value, price] of the next level, or None at max
+        "nextBuildings": {b: list(next_building(state, b) or []) or None for b in BUILDINGS},
+        "barn": [p.to_list() for p in state.barn],
+        "barnSlots": state.barn_slots(),
+        "rareBoostPct": rare_boost_pct(state),
     }
 
 

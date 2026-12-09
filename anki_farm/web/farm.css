@@ -1233,3 +1233,213 @@ body.mode-page {
     padding: 8px;
   }
 }
+
+/* ---- goals (M4): farmer level, orders board, barn --------------------- */
+
+.stats .lvl {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.xpbar {
+  display: inline-block;
+  width: 54px;
+  height: 8px;
+  margin-left: 2px;
+  background: var(--wood-dark);
+  border-radius: 2px;
+  overflow: hidden;
+}
+
+.xpbar u {
+  display: block;
+  height: 100%;
+  background: var(--gold);
+}
+
+.orders {
+  align-self: stretch;
+  background: var(--paper);
+  border: 3px solid var(--wood-dark);
+  border-radius: 6px;
+  box-shadow: 0 4px 0 rgba(0, 0, 0, 0.3);
+}
+
+.orders h2 {
+  margin: 0;
+  padding: 6px 12px 3px;
+  font-size: 24px;
+  font-weight: normal;
+  line-height: 1;
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  border-bottom: 2px dashed var(--paper-dark);
+}
+
+.orders h2 small {
+  font-size: 16px;
+  color: var(--muted);
+}
+
+.order-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(108px, 1fr));
+  gap: 8px;
+  padding: 8px;
+}
+
+.order {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 6px 8px 6px;
+  position: relative;
+  background: var(--paper-dark);
+  border: 2px solid transparent;
+  border-radius: 4px;
+}
+
+.order .who {
+  font-weight: normal;
+  font-size: 20px;
+  line-height: 1;
+}
+
+.order ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.order li {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  font-size: 18px;
+}
+
+.order li.got {
+  opacity: 0.45;
+}
+
+.order-plant .sprite {
+  --sprite: 32px;
+}
+
+.order .reward {
+  white-space: nowrap;
+}
+
+.order .reward,
+.order .thanks {
+  font-size: 16px;
+  color: var(--muted);
+}
+
+.order .foot {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 4px;
+  margin-top: auto;
+}
+
+.order .fill {
+  font: inherit;
+  font-size: 16px;
+  line-height: 1;
+  padding: 3px 8px 1px;
+  color: #fff;
+  background: var(--green);
+  border: 0;
+  border-bottom: 3px solid var(--green-dark);
+  border-radius: 3px;
+  cursor: pointer;
+}
+
+.order .fill:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.order.done {
+  opacity: 0.65;
+}
+
+.order.done .thanks {
+  color: var(--green-dark);
+}
+
+.night-mode .order.done .thanks {
+  color: var(--green);
+}
+
+.order.can-take {
+  border: 2px dashed var(--gold);
+}
+
+.order.drop-target {
+  border-style: solid;
+  background: rgba(226, 181, 60, 0.35);
+}
+
+.barn {
+  margin: 0 8px 8px;
+  padding: 4px 6px 6px;
+  background: var(--paper-dark);
+  border: 2px solid var(--wood-light);
+  border-radius: 4px;
+}
+
+.barn[hidden] {
+  display: none;
+}
+
+.barn h3 {
+  margin: 0 0 4px;
+  font-size: 20px;
+  font-weight: normal;
+  line-height: 1;
+  display: flex;
+  justify-content: space-between;
+}
+
+.barn h3 span {
+  font-size: 16px;
+  color: var(--muted);
+}
+
+.barn-slots {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+}
+
+.barn-slot {
+  aspect-ratio: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--paper);
+  border-radius: 3px;
+}
+
+.barn-item .sprite {
+  --sprite: 36px;
+}
+
+.barn.armed {
+  outline: 2px dashed var(--gold);
+  outline-offset: 2px;
+}
+
+.barn.drop-target {
+  outline-style: solid;
+  background: var(--gold);
+}

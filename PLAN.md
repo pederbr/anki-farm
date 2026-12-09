@@ -100,6 +100,14 @@ Golden crops can be put on display instead of sold: pick one up in the farm wind
 
 Bonus seeds are rolled from the card's own generator, so undo can't re-roll them, and undoing the review takes them back. The numbers live in `game/catalog.py` (`TROPHY_*`).
 
+### Orders, farmer level and buildings (built, M4)
+
+- **Farmer level.** Each merge gives XP equal to the new tier minus one (a sprout 1, a golden crop 6), and finished orders give more. Going from level *L* to *L*+1 takes 40×*L* XP, and each new level pays 20× its number in coins. Saves from before M4 start with one XP per merge they had already made. Levels unlock buildings and order slots, not species: all 20 species stay available from the start, so no existing player loses anything.
+- **Orders board.** It sits under the farm. Villagers ask for 1–3 kinds of plant (tier 2 or higher, only species you've already found, and at most one tier past what you've grown). You get 2 orders a day, 3 from level 3 and 4 from level 6. Drag a plant onto an order to hand it over (orders can be filled bit by bit), or press **Deliver** to hand over everything the farm and barn already have. An order pays 2× the base sale price of its plants plus 3 XP per tier asked for. Orders are rolled from (salt, day, slot), so they don't change if you look again. They're replaced every scheduler day.
+- **Barn** (level 2): 4 → 8 → 12 plant slots off the board (300 / 900 / 2,400 coins). Drag a plant in; drag it back onto soil (where it moves, merges or swaps), onto an order, onto the crate or onto the trophy strip.
+- **Greenhouse** (level 4): +5 / +10 / +15 % weight for Rare-and-better seeds (600 / 1,800 / 4,500 coins), added to the Rare-trophy bonus.
+- Both are bought in the Shop. The numbers live in `game/catalog.py` (the "goals (M4)" block). The UI's actions go through `game/actions.py`, which both the Anki dialog and the dev preview server use.
+
 ---
 
 ## 4. Technical architecture
@@ -190,7 +198,7 @@ anki_farm/
 | **M1** ✅ | MVP loop | Review → seed in bag (with tooltip), 5×5 board, plant from bag, merge-2, save via col config, 4 common species with placeholder coloured squares | You can play for a day of reviews |
 | **M2** ✅ | Look & feel | Pixel sprites, all 7 tiers, rarity table, animations, sound, anti-cheese rules plus undo | It feels like a game |
 | **M3** ✅ | Economy | Coins, selling, farm expansion, almanac | There's a reason to keep merging |
-| **M4** | Goals | Orders board, farmer level/XP, first 2 buildings | Daily goals exist |
+| **M4** ✅ | Goals | Orders board, farmer level/XP, first 2 buildings | Daily goals exist |
 | **M5** | Depth | Animals, cross-breeding, seasons, streak weather | Long-term hooks |
 | **M6** | Ship | Config UI, sync edge cases, balance pass, AnkiWeb listing, screenshots | Published |
 

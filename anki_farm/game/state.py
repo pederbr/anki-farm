@@ -10,7 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
-from .catalog import BAG_START, MAX_TIER, SPECIES_BY_ID, TROPHY_BAG_SLOTS
+from .catalog import BAG_START, BUILDINGS, MAX_TIER, SPECIES_BY_ID, TROPHY_BAG_SLOTS, XP_PER_LEVEL
 
 SCHEMA_VERSION = 1
 START_SIZE = 5
@@ -62,6 +62,15 @@ class FarmState:
     # the most recent sale, so a mis-drop can be undone:
     # {"species": str, "tier": int, "tile": "x,y" | None (from bag), "coins": int}
     last_sale: dict[str, Any] | None = None
+    # farmer experience; the level is worked out from it (see level())
+    xp: int = 0
+    # {"day": scheduler day, "list": [{"who": villager, "want": [[species,
+    #   tier, count, delivered], ...], "done": bool}, ...]}
+    orders: dict[str, Any] = field(default_factory=dict)
+    # building id -> level bought (absent = not built)
+    buildings: dict[str, int] = field(default_factory=dict)
+    # plants stored in the barn, in slot order
+    barn: list[Plant] = field(default_factory=list)
 
     # ---- helpers -------------------------------------------------------
 
@@ -94,6 +103,17 @@ class FarmState:
 
     def bump_stat(self, name: str, amount: int = 1) -> None:
         self.stats[name] = self.stats.get(name, 0) + amount
+
+    def level(self) -> int:
+        return level_for_xp(self.xp)
+
+    def building_value(self, building: str) -> int:
+        """What a building gives at its current level (0 if not built)."""
+        lvl = self.buildings.get(building, 0)
+        return BUILDINGS[building][2][lvl - 1][0] if lvl else 0
+
+    def barn_slots(self) -> int:
+        return self.building_value("barn")
 
     def mastered(self, species: str) -> bool:
         """Golden crop grown: the species' Almanac row is complete."""
@@ -128,6 +148,10 @@ class FarmState:
             "trade": {k: list(v) for k, v in self.trade.items()},
             "trophies": {k: n for k, n in self.trophies.items() if n > 0},
             "sale": self.last_sale,
+            "xp": self.xp,
+            "orders": self.orders,
+            "build": dict(self.buildings),
+            "barn": [p.to_list() for p in self.barn],
         }
 
     @classmethod
@@ -172,7 +196,45 @@ class FarmState:
         }
         sale = data.get("sale")
         state.last_sale = dict(sale) if isinstance(sale, dict) else None
+        # saves from before farmer levels: one XP per merge made so far
+        state.xp = max(0, int(data["xp"] if "xp" in data else state.stats.get("merges", 0)))
+        orders = data.get("orders")
+        state.orders = _clean_orders(orders) if isinstance(orders, dict) and orders else {}
+        state.buildings = {
+            k: min(int(n), len(BUILDINGS[k][2]))
+            for k, n in (data.get("build") or {}).items()
+            if k in BUILDINGS and int(n) > 0
+        }
+        for value in data.get("barn") or []:
+            species, tier = value
+            if species in SPECIES_BY_ID and 1 <= tier <= MAX_TIER:
+                state.barn.append(Plant(species, int(tier)))
         return state
+
+
+def _clean_orders(data: dict[str, Any]) -> dict[str, Any]:
+    out: list[dict[str, Any]] = []
+    for order in data.get("list") or []:
+        want = [
+            [sp, int(tier), int(count), min(int(got), int(count))]
+            for sp, tier, count, got in order.get("want") or []
+            if sp in SPECIES_BY_ID and 1 <= tier <= MAX_TIER and count > 0
+        ]
+        if want:
+            out.append({"who": str(order.get("who", "")), "want": want, "done": bool(order.get("done"))})
+    return {"day": data.get("day"), "list": out}
+
+
+def xp_for_level(level: int) -> int:
+    """Total XP needed to reach a level (level 1 needs none)."""
+    return XP_PER_LEVEL * level * (level - 1) // 2
+
+
+def level_for_xp(xp: int) -> int:
+    level = 1
+    while xp >= xp_for_level(level + 1):
+        level += 1
+    return level
 
 
 def migrate(data: dict[str, Any]) -> dict[str, Any]:

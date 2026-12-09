@@ -126,7 +126,7 @@ def panel_html(conf: dict[str, Any]) -> str:
     ontoggle="if (this.dataset.open !== String(this.open)) {{ this.dataset.open = this.open; pycmd('{MSG_PREFIX}almanac:' + (this.open ? 'open' : 'closed')); }}">
     <summary>
       <span>Almanac</span>
-      <span class="afarm-meta">{found}/{total} discovered · {bag_text} · {state.coins} coins</span>
+      <span class="afarm-meta">Farmer level {state.level()} · {found}/{total} discovered · {bag_text} · {state.coins} coins</span>
       <button class="afarm-open" onclick="event.preventDefault(); pycmd('{MSG_PREFIX}open');">Open farm</button>
     </summary>
     <div class="afarm-bar"><b style="width: {100 * found / total:.1f}%"></b></div>

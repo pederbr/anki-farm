@@ -18,7 +18,8 @@ from aqt.utils import disable_help_button, restoreGeom, saveGeom
 from aqt.webview import AnkiWebView
 
 from . import storage
-from .game import rules, settings
+from .game import actions, rules, settings
+from .game.state import FarmState
 from .game.view import catalog_json, state_json
 
 # view -> (window title, default size)
@@ -66,6 +67,14 @@ def open_farm() -> None:
     if not storage.addon_config().get("seen_howto", False):
         storage.set_addon_config("seen_howto", True)
         open_window("howto")
+
+
+def load_state() -> FarmState:
+    """The saved farm, with today's orders on the board."""
+    state = storage.load()
+    if rules.refresh_orders(state, mw.col.sched.today):
+        storage.save(state)
+    return state
 
 
 def refresh_if_open(event: dict[str, Any] | None = None) -> None:
@@ -119,7 +128,7 @@ class FarmWindow(QDialog):
 
     def push(self, event: dict[str, Any] | None = None) -> None:
         payload = {
-            "state": state_json(storage.load()),
+            "state": state_json(load_state()),
             "settings": settings.current(storage.addon_config()),
             "event": event,
         }
@@ -150,40 +159,14 @@ class FarmWindow(QDialog):
             refresh_if_open()
             return None
 
-        state = storage.load()
-        event: dict[str, Any] | None = None
+        state = load_state()
         try:
-            if op == "move":
-                event = rules.move(state, msg["src"], msg["dst"]).to_dict()
-            elif op == "plant":
-                event = rules.plant_from_bag(state, msg["species"], msg["tile"]).to_dict()
-            elif op == "plant_all":
-                event = {"kind": "plant_all", "count": rules.plant_all(state)}
-            elif op == "to_bag":
-                rules.return_to_bag(state, msg["tile"])
-                event = {"kind": "to_bag"}
-            elif op == "sell":
-                if msg.get("tile") is not None:
-                    event = rules.sell_tile(state, msg["tile"])
-                else:
-                    event = rules.sell_seed(state, msg["species"])
-            elif op == "undo_sale":
-                event = rules.undo_sale(state)
-            elif op == "expand":
-                event = rules.expand(state)
-            elif op == "upgrade_bag":
-                event = rules.upgrade_bag(state)
-            elif op == "trophy":
-                event = rules.place_trophy(state, msg["tile"])
-            elif op == "untrophy":
-                event = rules.take_trophy(state, msg["species"])
-            elif op == "trade_up":
-                event = rules.set_trade_up(state, msg["species"], bool(msg.get("value")))
-            else:
-                return None
-        except (rules.GameError, KeyError) as err:
+            event = actions.apply(state, msg)
+        except (rules.GameError, KeyError, TypeError) as err:
             # invalid move: just redraw the real state
             self.push({"kind": "error", "message": str(err)})
+            return None
+        if event is None:
             return None
         storage.save(state)
         # the farm animates the move; other windows (Almanac) just redraw

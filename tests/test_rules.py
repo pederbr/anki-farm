@@ -6,13 +6,18 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "anki_farm"))
 
-from game import rules, settings  # noqa: E402
+from game import actions, rules, settings  # noqa: E402
 from game.catalog import (  # noqa: E402
     BAG_START,
     BAG_UPGRADES,
+    BUILDINGS,
     EXPANSIONS,
+    LEVEL_UP_COINS,
     MASTERY_BONUS,
     MAX_TIER,
+    ORDER_COIN_FACTOR,
+    ORDER_MAX_TIER,
+    ORDER_XP_PER_TIER,
     PACKET_SIZE,
     PACKETS_PER_DAY,
     RARITY_BASE_PRICE,
@@ -20,7 +25,7 @@ from game.catalog import (  # noqa: E402
     TIER_PRICE_MULTIPLIER,
     TRADE_UP_COST,
 )
-from game.state import FarmState, Plant  # noqa: E402
+from game.state import FarmState, Plant, level_for_xp, xp_for_level  # noqa: E402
 
 
 class RewardTests(unittest.TestCase):
@@ -649,6 +654,193 @@ class TrophyGardenTests(unittest.TestCase):
         s = FarmState(trophies={"corn": 2, "coffee": 1})
         self.assertEqual(FarmState.from_dict(s.to_dict()).trophies, s.trophies)
         self.assertEqual(FarmState.from_dict({"trophies": {"dragonfruit": 3}}).trophies, {})
+
+
+class LevelTests(unittest.TestCase):
+    def test_level_curve(self):
+        self.assertEqual([xp_for_level(n) for n in (1, 2, 3, 4)], [0, 40, 120, 240])
+        self.assertEqual([level_for_xp(x) for x in (0, 39, 40, 119, 120)], [1, 1, 2, 2, 3])
+
+    def test_merges_give_xp_by_tier(self):
+        s = FarmState(tiles={"0,0": Plant("corn", 3), "1,0": Plant("corn", 3)})
+        ev = rules.move(s, "0,0", "1,0").to_dict()
+        self.assertEqual((s.xp, ev["xp"]), (3, 3))  # made a tier 4: 3 XP
+        self.assertNotIn("level", ev)
+
+    def test_level_up_pays_coins_and_reports_unlocks(self):
+        s = FarmState(xp=39)
+        out = rules.gain_xp(s, 100)  # 139 XP: straight to level 3
+        self.assertEqual(out["level"], 3)
+        self.assertEqual(out["level_coins"], LEVEL_UP_COINS * (2 + 3))
+        self.assertEqual(s.coins, out["level_coins"])
+        self.assertIn("Barn", out["unlocks"])
+        self.assertIn("3 orders a day", out["unlocks"])
+
+    def test_old_saves_get_xp_from_their_merges(self):
+        s = FarmState.from_dict({"stats": {"merges": 130}})
+        self.assertEqual((s.xp, s.level()), (130, 3))
+        self.assertEqual(FarmState.from_dict({"xp": 5, "stats": {"merges": 130}}).xp, 5)
+
+
+class OrderTests(unittest.TestCase):
+    def setUp(self):
+        self.s = FarmState(salt=7, almanac={"wheat": 3, "corn": 2})
+
+    def test_new_day_new_orders_and_repeatable(self):
+        s = self.s
+        self.assertTrue(rules.refresh_orders(s, 10))
+        self.assertFalse(rules.refresh_orders(s, 10))  # looking again changes nothing
+        self.assertEqual(len(s.orders["list"]), 2)
+        first = [dict(o) for o in s.orders["list"]]
+        again = FarmState(salt=7, almanac={"wheat": 3, "corn": 2})
+        rules.refresh_orders(again, 10)
+        self.assertEqual(again.orders["list"], first)
+        rules.refresh_orders(s, 11)
+        self.assertEqual(s.orders["day"], 11)
+
+    def test_orders_ask_for_known_plants_at_sensible_tiers(self):
+        for day in range(200):
+            s = FarmState(salt=day, almanac={"wheat": 3, "rose": 1}, xp=xp_for_level(9))
+            rules.refresh_orders(s, day)
+            self.assertEqual(len(s.orders["list"]), 4)
+            names = [o["who"] for o in s.orders["list"]]
+            self.assertEqual(len(set(names)), len(names))
+            for o in s.orders["list"]:
+                for sp, tier, count, got in o["want"]:
+                    self.assertIn(sp, ("wheat", "rose"))
+                    self.assertGreaterEqual(tier, 2)
+                    self.assertLessEqual(tier, s.almanac[sp] + 1 if s.almanac[sp] > 1 else 2)
+                    self.assertLessEqual(tier, ORDER_MAX_TIER)
+                    self.assertEqual(got, 0)
+
+    def test_fresh_farm_gets_common_orders(self):
+        s = FarmState()
+        rules.refresh_orders(s, 1)
+        for o in s.orders["list"]:
+            for sp, tier, _n, _g in o["want"]:
+                self.assertEqual(SPECIES_BY_ID[sp].rarity, "common")
+                self.assertEqual(tier, 2)
+
+    def test_deliver_bit_by_bit_then_paid(self):
+        s = self.s
+        s.orders = {"day": 1, "list": [{"who": "Fern", "want": [["corn", 2, 2, 0]], "done": False}]}
+        s.tiles = {"0,0": Plant("corn", 2), "1,0": Plant("corn", 2), "2,0": Plant("corn", 3)}
+        with self.assertRaises(rules.GameError):
+            rules.deliver(s, 0, tile="2,0")  # wrong tier
+        ev = rules.deliver(s, 0, tile="0,0")
+        self.assertNotIn("done", ev)
+        self.assertEqual(s.orders["list"][0]["want"][0][3], 1)
+        ev = rules.deliver(s, 0, tile="1,0")
+        coins, xp = rules.order_reward(s.orders["list"][0])
+        self.assertEqual(coins, ORDER_COIN_FACTOR * 2 * TIER_PRICE_MULTIPLIER[2])
+        self.assertEqual(xp, ORDER_XP_PER_TIER * 4)
+        self.assertEqual((ev["done"], ev["coins"], ev["xp"]), (True, coins, xp))
+        self.assertEqual((s.coins, s.xp, s.stats["orders"]), (coins, xp, 1))
+        self.assertEqual(list(s.tiles), ["2,0"])
+        with self.assertRaises(rules.GameError):
+            rules.deliver(s, 0, tile="2,0")  # already done
+
+    def test_fill_order_uses_farm_and_barn(self):
+        s = self.s
+        s.orders = {"day": 1, "list": [{"who": "Wren", "want": [["corn", 2, 2, 0], ["wheat", 3, 1, 0]], "done": False}]}
+        s.tiles = {"0,0": Plant("corn", 2), "1,0": Plant("wheat", 2)}
+        s.barn = [Plant("corn", 2), Plant("corn", 2)]
+        ev = rules.fill_order(s, 0)
+        self.assertEqual(ev["count"], 2)
+        self.assertNotIn("done", ev)  # the wheat is still missing
+        self.assertEqual(s.barn, [Plant("corn", 2)])  # only what was needed went
+        with self.assertRaises(rules.GameError):
+            rules.fill_order(s, 0)  # nothing more to give
+
+    def test_level_up_mid_day_adds_an_order(self):
+        s = self.s
+        rules.refresh_orders(s, 3)
+        rules.gain_xp(s, xp_for_level(3))
+        self.assertEqual(len(s.orders["list"]), 3)
+
+    def test_orders_survive_save(self):
+        s = self.s
+        rules.refresh_orders(s, 4)
+        self.assertEqual(FarmState.from_dict(s.to_dict()).orders, s.orders)
+
+
+class BuildingTests(unittest.TestCase):
+    def test_locked_until_level_then_bought_in_steps(self):
+        s = FarmState(coins=10_000)
+        with self.assertRaises(rules.GameError):
+            rules.build(s, "barn")
+        s.xp = xp_for_level(2)
+        ev = rules.build(s, "barn")
+        self.assertEqual((ev["building_level"], ev["value"], s.barn_slots()), (1, 4, 4))
+        rules.build(s, "barn")
+        rules.build(s, "barn")
+        self.assertIsNone(rules.next_building(s, "barn"))
+        with self.assertRaises(rules.GameError):
+            rules.build(s, "barn")
+        spent = sum(price for _v, price in BUILDINGS["barn"][2])
+        self.assertEqual(s.coins, 10_000 - spent)
+
+    def test_needs_coins(self):
+        s = FarmState(xp=xp_for_level(5), coins=10)
+        with self.assertRaises(rules.GameError):
+            rules.build(s, "greenhouse")
+        self.assertEqual(s.buildings, {})
+
+    def test_greenhouse_shifts_odds(self):
+        s = FarmState(buildings={"greenhouse": 3})
+        self.assertEqual(rules.rare_boost_pct(s), 15)
+        s.trophies = {"rose": 2}
+        self.assertEqual(rules.rare_boost_pct(s), 15 + 4)
+
+    def test_barn_store_take_merge_swap_sell(self):
+        s = FarmState(buildings={"barn": 1})
+        s.tiles = {"0,0": Plant("corn", 3), "1,0": Plant("corn", 3), "2,0": Plant("wheat", 1)}
+        rules.store_in_barn(s, "0,0")
+        self.assertEqual(s.barn, [Plant("corn", 3)])
+        ev = rules.take_from_barn(s, 0, "1,0").to_dict()  # identical: merges
+        self.assertEqual((ev["kind"], s.tiles["1,0"], s.barn), ("merge", Plant("corn", 4), []))
+        rules.store_in_barn(s, "1,0")
+        rules.take_from_barn(s, 0, "2,0")  # different: swaps
+        self.assertEqual((s.tiles["2,0"], s.barn), (Plant("corn", 4), [Plant("wheat", 1)]))
+        rules.take_from_barn(s, 0, "4,4")  # empty soil
+        self.assertEqual((s.tiles["4,4"], s.barn), (Plant("wheat", 1), []))
+        rules.store_in_barn(s, "2,0")
+        ev = rules.sell_barn(s, 0)
+        self.assertEqual((ev["coins"], s.barn), (rules.plant_price(s, "corn", 4), []))
+
+    def test_barn_needs_building_and_room(self):
+        s = FarmState(tiles={f"{x},0": Plant("corn", 1) for x in range(5)})
+        with self.assertRaises(rules.GameError):
+            rules.store_in_barn(s, "0,0")
+        s.buildings = {"barn": 1}
+        for x in range(4):
+            rules.store_in_barn(s, f"{x},0")
+        with self.assertRaises(rules.GameError):
+            rules.store_in_barn(s, "4,0")
+        with self.assertRaises(rules.GameError):
+            rules.take_from_barn(s, 9, "0,0")
+
+    def test_golden_crop_from_barn_to_trophy_garden(self):
+        s = FarmState(buildings={"barn": 1}, barn=[Plant("corn", MAX_TIER)])
+        rules.place_trophy(s, barn=0)
+        self.assertEqual((s.barn, s.trophies), ([], {"corn": 1}))
+
+    def test_buildings_and_barn_survive_save(self):
+        s = FarmState(buildings={"barn": 2}, barn=[Plant("rose", 5)], xp=99)
+        again = FarmState.from_dict(s.to_dict())
+        self.assertEqual((again.buildings, again.barn, again.xp), (s.buildings, s.barn, 99))
+        self.assertEqual(FarmState.from_dict({"build": {"silo": 1, "barn": 9}}).buildings, {"barn": 3})
+
+
+class ActionTests(unittest.TestCase):
+    def test_dispatches_and_rejects(self):
+        s = FarmState(tiles={"0,0": Plant("corn", 1), "1,0": Plant("corn", 1)})
+        self.assertEqual(actions.apply(s, {"op": "move", "src": "0,0", "dst": "1,0"})["kind"], "merge")
+        self.assertIsNone(actions.apply(s, {"op": "nope"}))
+        with self.assertRaises(rules.GameError):
+            actions.apply(s, {"op": "deliver", "order": 0, "tile": "1,0"})
+        with self.assertRaises(rules.GameError):
+            actions.apply(s, {"op": "sell", "tile": "1,0", "barn": 0})  # barn slot wins, and is empty
 
 
 class SettingsTests(unittest.TestCase):

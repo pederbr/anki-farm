@@ -14,7 +14,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1] / "anki_farm"
 sys.path.insert(0, str(ROOT))
 
-from game import rules  # noqa: E402
+from game import actions, rules  # noqa: E402
 from game.state import FarmState  # noqa: E402
 from game import settings as game_settings  # noqa: E402
 from game.view import catalog_json, state_json  # noqa: E402
@@ -86,6 +86,8 @@ window.addEventListener("DOMContentLoaded", async () => {
 <button onclick="call('dev:showcase')">Showcase</button>
 <button onclick="call('dev:sunflower')">+Sunflower seed</button>
 <button onclick="call('dev:coins')">+1000 coins</button>
+<button onclick="call('dev:xp')">+200 XP</button>
+<button onclick="call('dev:day')">Next day</button>
 <button onclick="call('dev:reset')">Reset</button>
 <span>Menu:</span>
 <button onclick="window.open('/?page=almanac', 'almanac', 'width=600,height=680')">Almanac</button>
@@ -96,6 +98,7 @@ window.addEventListener("DOMContentLoaded", async () => {
 
 
 def payload(event=None):
+    rules.refresh_orders(state, day)  # Anki does this with the scheduler's day
     return {"state": state_json(state), "settings": game_settings.current(conf), "event": event}
 
 
@@ -145,46 +148,26 @@ def handle(cmd: str):
     if cmd == "dev:coins":
         state.coins += 1000
         return payload()
+    if cmd == "dev:xp":
+        return payload({"kind": "xp", **rules.gain_xp(state, 200)})
+    if cmd == "dev:day":
+        day += 1
+        return payload()
     if cmd == "dev:reset":
         state = FarmState()
         return payload()
     msg = json.loads(cmd[len("farm:"):])
-    op = msg["op"]
+    if msg.get("op") == "setting":
+        try:
+            conf[msg["key"]] = game_settings.clean(msg["key"], msg["value"])
+        except ValueError as err:
+            return payload({"kind": "error", "message": str(err)})
+        return payload()
     try:
-        if op == "setting":
-            try:
-                conf[msg["key"]] = game_settings.clean(msg["key"], msg["value"])
-            except ValueError as err:
-                return payload({"kind": "error", "message": str(err)})
-            return payload()
-        if op == "move":
-            return payload(rules.move(state, msg["src"], msg["dst"]).to_dict())
-        if op == "plant":
-            return payload(rules.plant_from_bag(state, msg["species"], msg["tile"]).to_dict())
-        if op == "plant_all":
-            return payload({"kind": "plant_all", "count": rules.plant_all(state)})
-        if op == "to_bag":
-            rules.return_to_bag(state, msg["tile"])
-            return payload({"kind": "to_bag"})
-        if op == "sell":
-            if msg.get("tile") is not None:
-                return payload(rules.sell_tile(state, msg["tile"]))
-            return payload(rules.sell_seed(state, msg["species"]))
-        if op == "undo_sale":
-            return payload(rules.undo_sale(state))
-        if op == "expand":
-            return payload(rules.expand(state))
-        if op == "upgrade_bag":
-            return payload(rules.upgrade_bag(state))
-        if op == "trophy":
-            return payload(rules.place_trophy(state, msg["tile"]))
-        if op == "untrophy":
-            return payload(rules.take_trophy(state, msg["species"]))
-        if op == "trade_up":
-            return payload(rules.set_trade_up(state, msg["species"], bool(msg.get("value"))))
-    except (rules.GameError, KeyError) as err:
+        event = actions.apply(state, msg)
+    except (rules.GameError, KeyError, TypeError) as err:
         return payload({"kind": "error", "message": str(err)})
-    return None
+    return payload(event) if event is not None else None
 
 
 class Handler(SimpleHTTPRequestHandler):
