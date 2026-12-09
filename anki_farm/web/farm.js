@@ -423,6 +423,8 @@
           return (
             `<li class="${left <= 0 ? "got" : ""}" title="${name}">` +
             `<span class="order-plant t${tier}"></span>` +
+            `<span class="order-what"><b>${cat.species[sp].name}</b>` +
+            `<small>${tier}. ${cat.tierNames[tier]}</small></span>` +
             `<span class="order-n">${got}/${count}</span></li>`
           );
         })

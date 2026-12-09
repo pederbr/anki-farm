@@ -266,6 +266,9 @@ body {
 }
 
 .board-wrap {
+  /* as wide as the board and no wider: the orders and the shop fit inside
+     it, so opening the shop never pushes the seed bag sideways */
+  width: min-content;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -1332,8 +1335,8 @@ body.mode-page {
 
 .order ul {
   display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
+  flex-direction: column;
+  gap: 3px;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -1342,8 +1345,31 @@ body.mode-page {
 .order li {
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: 4px;
   font-size: 18px;
+}
+
+/* plant name and stage, so an order reads without hovering */
+.order-what {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  line-height: 1;
+}
+
+.order-what b {
+  font-weight: normal;
+  font-size: 17px;
+}
+
+.order-what small {
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.order-n {
+  font-size: 16px;
 }
 
 .order li.got {

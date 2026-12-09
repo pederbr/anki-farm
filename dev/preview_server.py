@@ -20,7 +20,7 @@ from game import settings as game_settings  # noqa: E402
 from game.view import catalog_json, state_json  # noqa: E402
 
 state = FarmState()
-conf = {}  # stands in for the add-on config
+conf = {"sound": False}  # stands in for the add-on config; quiet while testing
 day = 1
 
 
