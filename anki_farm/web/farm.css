@@ -70,7 +70,10 @@ body {
   display: flex;
   align-items: center;
   gap: 16px;
-  flex-wrap: wrap;
+  /* never wrap: the title and the shop/menu icons stay on one row, and only
+     the stats wrap inside their own box. (Wrapped icons landed on the left,
+     and the right-aligned menu then opened off-screen.) */
+  flex-wrap: nowrap;
   background: var(--wood);
   border: 3px solid var(--wood-dark);
   border-radius: 6px;
@@ -84,14 +87,28 @@ body {
   font-size: 32px;
   font-weight: normal;
   line-height: 1;
+  white-space: nowrap;
+  flex: none;
   text-shadow: 2px 2px 0 var(--wood-dark);
 }
 
 .stats {
+  flex: 1 1 auto;
+  min-width: 0;
   display: flex;
-  gap: 14px;
+  flex-wrap: wrap;
+  gap: 4px 14px;
   font-size: 20px;
   line-height: 1;
+}
+
+.stats > span {
+  white-space: nowrap;
+}
+
+.shop-btn,
+.menu-wrap {
+  flex: none;
 }
 
 .stats b {
@@ -241,6 +258,8 @@ body {
 .main {
   flex: 1;
   display: flex;
+  /* a narrow window puts the bag under the board instead of off-screen */
+  flex-wrap: wrap;
   gap: 16px;
   align-items: flex-start;
   justify-content: center;
@@ -1442,4 +1461,21 @@ body.mode-page {
 .barn.drop-target {
   outline-style: solid;
   background: var(--gold);
+}
+
+/* narrow page windows: shrink the almanac grid so all 7 tiers stay visible */
+@media (max-width: 460px) {
+  .page {
+    padding: 12px 10px 20px;
+  }
+
+  .alm-head,
+  .alm-row {
+    grid-template-columns: minmax(80px, 1fr) repeat(7, 26px);
+    gap: 2px;
+  }
+
+  .alm-cell {
+    --sprite: 24px;
+  }
 }
