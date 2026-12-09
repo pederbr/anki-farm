@@ -146,9 +146,9 @@ LEVEL_UP_COINS = 20
 ORDER_SLOTS = ((1, 2), (3, 3), (6, 4))
 # An order pays ORDER_COIN_FACTOR × what its plants would sell for (base
 # prices, before trophy and mastery bonuses), plus ORDER_XP_PER_TIER XP for
-# every tier asked for (2× a Mature crop is 10 tiers = 30 XP).
-ORDER_COIN_FACTOR = 2
-ORDER_XP_PER_TIER = 3
+# every tier asked for (2× a Mature crop is 10 tiers = 60 XP).
+ORDER_COIN_FACTOR = 4
+ORDER_XP_PER_TIER = 6
 # The highest tier an order asks for: 2 + level // 2, never above this, and
 # never more than one tier past what you've grown of that plant.
 ORDER_MAX_TIER = 6
